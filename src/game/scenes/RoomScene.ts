@@ -1,0 +1,2068 @@
+import Phaser from 'phaser';
+import type { PetManager } from '../../core/PetManager';
+import type { SoundManager } from '../../managers/SoundManager';
+import type {
+  BedType,
+  PetActionType,
+  PetMoodState,
+  PetState,
+  SkillId,
+  ThoughtType
+} from '../../types/pet';
+import { GAME_HEIGHT, GAME_WIDTH } from '../config';
+import { DayNightSystem } from '../systems/DayNightSystem';
+
+/**
+ * 寵物房間主場景：
+ * - 整合 DayNightSystem 同步現實時間（白天 / 黃昏 / 夜晚）與關燈遮罩
+ * - 整合 SoundManager 播放 8-bit Web Audio 復古音效
+ * - 狗狗室內自主走動 AI（閒晃 / 停下張望 / 主動撒嬌討摸 / 避開大便）
+ * - 擬真在線大便預告（發抖臉紅 1.5 秒 -> 身後生成大便 -> 主動走開 + 臭氣粒子）
+ * - 三大直接觸控互動：點擊大便鏟屎賺金幣、滑動擦拭搓泡泡洗澡、按住撫摸持續加心情
+ */
+export class RoomScene extends Phaser.Scene {
+  private petManager!: PetManager;
+  private soundManager?: SoundManager;
+  private dayNightSystem!: DayNightSystem;
+  private unsubscribe?: () => void;
+
+  private petSprite!: Phaser.GameObjects.Sprite;
+  private petShadow!: Phaser.GameObjects.Ellipse;
+  private breatheTween?: Phaser.Tweens.Tween;
+  private walkTween?: Phaser.Tweens.Tween;
+  private walkHopTween?: Phaser.Tweens.Tween;
+
+  // 地板大便精靈清單
+  private poopSprites: Map<string, Phaser.GameObjects.Sprite> = new Map();
+
+  // 角落自動掃地機器人（解鎖後出現）與左側溫馨寵物小窩
+  private robotContainer?: Phaser.GameObjects.Container;
+  private robotLed?: Phaser.GameObjects.Rectangle;
+  private robotPatrolTween?: Phaser.Tweens.Tween;
+  private petBedContainer?: Phaser.GameObjects.Container;
+  private renderedBedType: BedType | null = null;
+  private castleSparkleTimer?: Phaser.Time.TimerEvent;
+  private readonly bedX = 98;
+  private readonly bedY = 406;
+
+  // 頭頂動態情緒氣泡（Thought Bubble）
+  private thoughtContainer?: Phaser.GameObjects.Container;
+  private thoughtType: ThoughtType = 'none';
+  private thoughtBlinkTween?: Phaser.Tweens.Tween;
+  private thoughtHappyTimer?: Phaser.Time.TimerEvent;
+  private thoughtHappyCooldownUntil = 0;
+  private thoughtBobPhase = 0;
+  private isWalkingToBed = false;
+
+  // 寵物基準位置、縮放比例與室內可行走邊界（origin 設在腳底 0.5, 1）
+  private readonly basePetX = GAME_WIDTH / 2;
+  private readonly basePetY = 368;
+  private readonly basePetScale = 0.43;
+  /** pet_extra_sheet (1408x768, 2x2) 對應縮放，確保與主精靈體型比例一致 */
+  private readonly extraPetScale = 0.33;
+  private activePetScale = 0.43;
+  private readonly walkMinX = Math.round(GAME_WIDTH * 0.16);
+  private readonly walkMaxX = Math.round(GAME_WIDTH * 0.84);
+  private readonly walkMinY = 326;
+  private readonly walkMaxY = 406;
+
+  // 狀態鎖定與 AI 計時器
+  private isPlayingAction = false;
+  private isPoopSequence = false;
+  private currentMood: PetMoodState = 'normal';
+  private previousMood: PetMoodState | null = null;
+
+  // 自主走動 AI 與撒嬌氣泡
+  private wanderTimer?: Phaser.Time.TimerEvent;
+  private isSeekingAttention = false;
+  private attentionExpireTimer?: Phaser.Time.TimerEvent;
+
+  // 在線大便計時器與臭氣粒子計時器
+  private onlinePoopTimer?: Phaser.Time.TimerEvent;
+  private postFeedPoopTimer?: Phaser.Time.TimerEvent;
+  private stinkTimer?: Phaser.Time.TimerEvent;
+
+  // 滑動擦拭洗澡（搓泡泡）模式
+  private isBathingMode = false;
+  private bathProgress = 0;
+  private bathSponge?: Phaser.GameObjects.Sprite;
+  private lastScrubX = 0;
+  private lastScrubY = 0;
+  private bathBubbleCooldown = 0;
+
+  // 按住撫摸（Petting）與孤單 3 秒安撫狀態
+  private isPointerOnPet = false;
+  private isHoldPetting = false;
+  private isBellyRubbing = false;
+  private holdStartTimer?: Phaser.Time.TimerEvent;
+  private bellyRubTimer?: Phaser.Time.TimerEvent;
+  private holdTickTimer?: Phaser.Time.TimerEvent;
+  private holdRockTween?: Phaser.Tweens.Tween;
+  private comfortTimer?: Phaser.Time.TimerEvent;
+  private comfortElapsedMs = 0;
+
+  // 才藝自主表演打賞與深夜彩蛋狀態
+  private activeTrickTip: SkillId | null = null;
+  private trickTipExpireTimer?: Phaser.Time.TimerEvent;
+  private isNightWhisperActive = false;
+  private nightWhisperShownThisSession = false;
+  private nightWhisperTimer?: Phaser.Time.TimerEvent;
+  private lastBgTapTime = 0;
+
+  // 回呼：讓外部 UI 可以顯示訊息氣泡與高解析度即時飄字
+  private onToast?: (msg: string) => void;
+  private onFloatingText?: (
+    text: string,
+    tone?: 'good' | 'coin' | 'warn',
+    rx?: number,
+    ry?: number
+  ) => void;
+
+  constructor() {
+    super({ key: 'RoomScene' });
+  }
+
+  create(): void {
+    this.petManager = this.registry.get('petManager') as PetManager;
+    this.soundManager = this.registry.get('soundManager') as SoundManager | undefined;
+    this.onToast = this.registry.get('onToast') as ((msg: string) => void) | undefined;
+    this.onFloatingText = this.registry.get('onFloatingText') as
+      | ((text: string, tone?: 'good' | 'coin' | 'warn', rx?: number, ry?: number) => void)
+      | undefined;
+
+    this.resetTransientStates();
+
+    // 1. 初始化同步現實時間的日夜光影系統（白天 / 黃昏 / 夜晚 + 關燈遮罩）
+    this.dayNightSystem = new DayNightSystem(this);
+
+    // 1.5 繪製左側地板角落溫馨寵物小窩（依目前存檔款式繪製）
+    const initBed = this.petManager ? this.petManager.getState().currentBed : 'cardboard';
+    this.drawPetBed(initBed);
+
+    // 2. 寵物腳底陰影（緊貼地毯表面）
+    this.petShadow = this.add
+      .ellipse(this.basePetX, this.basePetY - 6, 114, 20, 0x000000, 0.26)
+      .setDepth(10);
+
+    // 3. 建立寵物本體精靈（底部對齊原點，確保站立與趴睡都不漂浮）
+    this.petSprite = this.add
+      .sprite(this.basePetX, this.basePetY, 'pet', 0)
+      .setOrigin(0.5, 1)
+      .setScale(this.basePetScale)
+      .setDepth(20)
+      .setInteractive({ useHandCursor: true });
+
+    // 4. 綁定寵物觸控互動（短按摸頭 / 長按撫摸 / 搓泡泡洗澡）
+    this.setupPetAndSceneInput();
+
+    // 5. 訂閱 PetManager 狀態變化
+    if (this.petManager) {
+      this.unsubscribe = this.petManager.subscribe((state, mood) => {
+        this.syncSceneWithState(state, mood);
+      });
+    }
+
+    // 6. 啟動自主走動 AI、在線大便檢查、臭氣粒子迴圈與深夜暖心彩蛋檢查
+    this.scheduleNextWander(2600);
+    this.startOnlinePoopAndStinkLoops();
+    this.checkLateNightEasterEgg();
+
+    // 7. 監聽外部 UI 事件
+    this.game.events.on('pet-action', this.handleExternalAction, this);
+    this.game.events.on('refresh-daynight', this.handleRefreshDayNight, this);
+    this.game.events.on('start-minigame', this.handleStartMiniGame, this);
+    this.game.events.on('start-outdoor', this.handleStartOutdoor, this);
+    this.game.events.on('bed-upgraded', this.playBedCelebration, this);
+    this.game.events.on('train-skill', this.handleTrainSkill, this);
+    this.game.events.on('shake-pet', this.handleShakePet, this);
+
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.cleanupAllTimers();
+      this.unsubscribe?.();
+      this.dayNightSystem.destroy();
+      this.game.events.off('pet-action', this.handleExternalAction, this);
+      this.game.events.off('refresh-daynight', this.handleRefreshDayNight, this);
+      this.game.events.off('start-minigame', this.handleStartMiniGame, this);
+      this.game.events.off('start-outdoor', this.handleStartOutdoor, this);
+      this.game.events.off('bed-upgraded', this.playBedCelebration, this);
+      this.game.events.off('train-skill', this.handleTrainSkill, this);
+      this.game.events.off('shake-pet', this.handleShakePet, this);
+    });
+  }
+
+  update(_time: number, delta: number): void {
+    // 讓頭頂動態情緒氣泡緊跟狗狗移動並輕微上下浮動
+    if (this.thoughtContainer && this.thoughtContainer.visible && this.petSprite) {
+      this.thoughtBobPhase += delta * 0.005;
+      const bob = Math.sin(this.thoughtBobPhase) * 3.5;
+      this.thoughtContainer.setPosition(
+        Phaser.Math.Clamp(this.petSprite.x, 42, GAME_WIDTH - 42),
+        this.petSprite.y - 134 + bob
+      );
+    }
+  }
+
+  private resetTransientStates(): void {
+    this.isPlayingAction = false;
+    this.isPoopSequence = false;
+    this.isSeekingAttention = false;
+    this.isBathingMode = false;
+    this.isPointerOnPet = false;
+    this.isHoldPetting = false;
+    this.isWalkingToBed = false;
+    this.thoughtType = 'none';
+    this.thoughtContainer = undefined;
+    this.petBedContainer = undefined;
+    this.renderedBedType = null;
+    this.poopSprites.clear();
+    this.robotContainer = undefined;
+    this.robotLed = undefined;
+    this.robotPatrolTween = undefined;
+  }
+
+  private cleanupAllTimers(): void {
+    this.wanderTimer?.remove();
+    this.attentionExpireTimer?.remove();
+    this.onlinePoopTimer?.remove();
+    this.postFeedPoopTimer?.remove();
+    this.stinkTimer?.remove();
+    this.holdStartTimer?.remove();
+    this.bellyRubTimer?.remove();
+    this.holdTickTimer?.remove();
+    this.comfortTimer?.remove();
+    this.trickTipExpireTimer?.remove();
+    this.nightWhisperTimer?.remove();
+    this.thoughtHappyTimer?.remove();
+    this.thoughtBlinkTween?.stop();
+    this.castleSparkleTimer?.remove();
+    this.stopAllPetTweens();
+  }
+
+  private stopAllPetTweens(): void {
+    this.breatheTween?.stop();
+    this.breatheTween = undefined;
+    this.walkTween?.stop();
+    this.walkTween = undefined;
+    this.walkHopTween?.stop();
+    this.walkHopTween = undefined;
+    this.holdRockTween?.stop();
+    this.holdRockTween = undefined;
+    if (this.petSprite) {
+      this.petSprite.setAngle(0);
+    }
+  }
+
+  /** 統一切換寵物紋理與對應等比縮放（確保 pet 與 pet_extra 體型完全一致） */
+  private setPetVisual(textureKey: 'pet' | 'pet_extra', frame: number): void {
+    this.petSprite.anims.stop();
+    this.petSprite.setTexture(textureKey, frame);
+    this.activePetScale = textureKey === 'pet_extra' ? this.extraPetScale : this.basePetScale;
+    this.petSprite.setScale(this.activePetScale);
+  }
+
+  private handleStartMiniGame(): void {
+    this.exitBathMode(false);
+    this.stopHoldPetting();
+    this.clearAttentionBubble();
+    this.isPlayingAction = false;
+    this.scene.start('MiniGameScene');
+  }
+
+  private handleStartOutdoor(): void {
+    this.exitBathMode(false);
+    this.stopHoldPetting();
+    this.clearAttentionBubble();
+    this.isPlayingAction = false;
+    this.scene.start('OutdoorScene');
+  }
+
+  // ==================== 家中專屬小窩（4 款像素風造型繪製） ====================
+
+  /** 依裝備款式動態顯示 Gemini 繪製的 16-bit 像素風小窩精靈（beds_sheet 2×2） */
+  private drawPetBed(bedType: BedType): void {
+    this.petBedContainer?.destroy();
+    this.castleSparkleTimer?.remove();
+    this.castleSparkleTimer = undefined;
+    this.renderedBedType = bedType;
+
+    const frameMap: Record<BedType, number> = {
+      cardboard: 0,
+      cushion: 1,
+      woodhouse: 2,
+      castle: 3
+    };
+    const scaleMap: Record<BedType, number> = {
+      cardboard: 0.42,
+      cushion: 0.41,
+      woodhouse: 0.41,
+      castle: 0.42
+    };
+    const shadowCfg: Record<BedType, { x: number; y: number; w: number; h: number }> = {
+      cardboard: { x: 0, y: -5, w: 162, h: 24 },
+      cushion: { x: -4, y: -7, w: 166, h: 28 },
+      woodhouse: { x: 4, y: -6, w: 166, h: 30 },
+      castle: { x: 4, y: -6, w: 174, h: 32 }
+    };
+
+    const container = this.add.container(this.bedX, this.bedY).setDepth(8);
+    const sc = shadowCfg[bedType];
+
+    // 底部柔和貼地像素陰影（依款式尺寸微調）
+    const shadow = this.add.ellipse(sc.x, sc.y, sc.w, sc.h, 0x000000, 0.18);
+
+    // 去背後的小窩精靈（底部對齊原點，放大至與狗狗身形協調）
+    const bedSprite = this.add
+      .sprite(0, 0, 'beds', frameMap[bedType])
+      .setOrigin(0.5, 1)
+      .setScale(scaleMap[bedType]);
+
+    container.add([shadow, bedSprite]);
+
+    // 皇家黃金狗城堡：周圍定時飄出微小的閃亮金色星星粒子
+    if (bedType === 'castle') {
+      this.castleSparkleTimer = this.time.addEvent({
+        delay: 1800,
+        loop: true,
+        callback: () => {
+          if (!this.scene.isActive() || this.renderedBedType !== 'castle') return;
+          const sx = this.bedX + (Math.random() - 0.5) * 96;
+          const sy = this.bedY - 24 - Math.random() * 88;
+          const star = this.add.rectangle(sx, sy, 4, 4, 0xffe680, 1).setDepth(14);
+          this.tweens.add({
+            targets: star,
+            y: sy - 24,
+            alpha: 0,
+            duration: 950,
+            onComplete: () => star.destroy()
+          });
+        }
+      });
+    }
+
+    this.petBedContainer = container;
+  }
+
+  /** 取得目前小窩對應的狗狗趴睡落點（依 4 款實機比例微調：紙箱/軟墊窩內、木屋/城堡門口軟墊） */
+  private getBedSleepSpot(): { x: number; y: number } {
+    const bed = this.petManager ? this.petManager.getState().currentBed : 'cardboard';
+    switch (bed) {
+      case 'cardboard':
+        return { x: this.bedX, y: this.bedY - 16 };
+      case 'cushion':
+        return { x: this.bedX - 4, y: this.bedY - 18 };
+      case 'woodhouse':
+        return { x: this.bedX + 28, y: this.bedY - 2 };
+      case 'castle':
+        return { x: this.bedX + 24, y: this.bedY - 2 };
+    }
+  }
+
+  /** 購買新小窩時的彩色星星粒子慶祝特效 */
+  private playBedCelebration(): void {
+    const colors = [0xffe680, 0xff6b9d, 0x48dbfb, 0x7bed9f, 0xff9f43];
+    for (let i = 0; i < 12; i++) {
+      const fx = this.add
+        .sprite(
+          this.bedX + (Math.random() - 0.5) * 90,
+          this.bedY - 12 - Math.random() * 48,
+          'items',
+          5
+        )
+        .setScale(0.08 + Math.random() * 0.05)
+        .setTint(colors[i % colors.length])
+        .setDepth(44);
+      this.tweens.add({
+        targets: fx,
+        y: fx.y - 54 - Math.random() * 28,
+        alpha: 0,
+        scale: fx.scale * 1.35,
+        duration: 820 + Math.random() * 350,
+        ease: 'Cubic.easeOut',
+        onComplete: () => fx.destroy()
+      });
+    }
+  }
+
+  /** 更新頭頂動態情緒氣泡（依優先級顯示對應道具圖示或月亮） */
+  private syncThoughtBubble(state: PetState): void {
+    if (this.isBathingMode || this.isSeekingAttention || state.isSleeping) {
+      this.hideThoughtBubble();
+      return;
+    }
+
+    const nextType = this.petManager.getThoughtType();
+    if (nextType === 'none') {
+      this.hideThoughtBubble();
+      return;
+    }
+
+    // 心情極佳氣泡採偶發顯示（3 秒後自動淡出，冷卻 18 秒）
+    if (nextType === 'happy') {
+      if (Date.now() < this.thoughtHappyCooldownUntil) {
+        if (this.thoughtType !== 'happy') this.hideThoughtBubble();
+        return;
+      }
+      if (this.thoughtType === 'happy') return;
+    } else if (nextType === this.thoughtType && this.thoughtContainer?.visible) {
+      return;
+    }
+
+    this.renderThoughtBubble(nextType);
+  }
+
+  private renderThoughtBubble(type: ThoughtType): void {
+    this.thoughtBlinkTween?.stop();
+    this.thoughtBlinkTween = undefined;
+    this.thoughtHappyTimer?.remove();
+    this.thoughtContainer?.destroy();
+
+    this.thoughtType = type;
+
+    const container = this.add
+      .container(this.petSprite.x, this.petSprite.y - 134)
+      .setDepth(44);
+
+    // 繪製白色 16-bit 雲朵對話氣泡 + 兩顆小圓點尾端
+    const g = this.add.graphics();
+    g.fillStyle(0x1b1d2e, 1);
+    g.fillRoundedRect(-24, -22, 48, 38, 10);
+    g.fillStyle(0xfffdf5, 1);
+    g.fillRoundedRect(-22, -20, 44, 34, 8);
+    // 指向狗頭的小泡泡點
+    g.fillStyle(0x1b1d2e, 1);
+    g.fillCircle(-2, 20, 4);
+    g.fillCircle(-6, 27, 2.5);
+    g.fillStyle(0xfffdf5, 1);
+    g.fillCircle(-2, 20, 2.5);
+    g.fillCircle(-6, 27, 1.5);
+    container.add(g);
+
+    // 依情緒類型放入對應圖示（使用現有 items_sheet 或像素幾何）
+    if (type === 'sick') {
+      const icon = this.add.sprite(0, -3, 'items', 4).setScale(0.08);
+      container.add(icon);
+      // 生病求救氣泡微幅閃爍
+      this.thoughtBlinkTween = this.tweens.add({
+        targets: container,
+        alpha: 0.45,
+        duration: 460,
+        yoyo: true,
+        repeat: -1
+      });
+    } else if (type === 'lonely') {
+      // 孤單焦慮氣泡：深灰像素烏雲 + 碎紅心
+      const lg = this.add.graphics();
+      lg.fillStyle(0x636e8a, 1);
+      lg.fillRoundedRect(-14, -12, 28, 12, 5);
+      lg.fillCircle(-6, -11, 6);
+      lg.fillCircle(5, -12, 7);
+      // 碎紅心
+      lg.fillStyle(0xe8415b, 1);
+      lg.fillRect(-5, 2, 4, 5);
+      lg.fillRect(1, 3, 4, 5);
+      container.add(lg);
+      this.thoughtBlinkTween = this.tweens.add({
+        targets: container,
+        alpha: 0.55,
+        duration: 600,
+        yoyo: true,
+        repeat: -1
+      });
+    } else if (type === 'dirty') {
+      const icon = this.add.sprite(0, -3, 'items', 3).setScale(0.085);
+      container.add(icon);
+    } else if (type === 'hungry') {
+      const icon = this.add.sprite(0, -3, 'items', 0).setScale(0.085);
+      container.add(icon);
+    } else if (type === 'sleepy') {
+      // 像素黃色彎月圖示
+      const mg = this.add.graphics();
+      mg.fillStyle(0xf6c945, 1);
+      mg.fillCircle(0, -3, 9);
+      mg.fillStyle(0xfffdf5, 1);
+      mg.fillCircle(4, -5, 7);
+      container.add(mg);
+    } else if (type === 'walk') {
+      const icon = this.add.sprite(0, -3, 'items', 2).setScale(0.075);
+      container.add(icon);
+    } else if (type === 'happy') {
+      const icon = this.add.sprite(0, -3, 'items', 5).setScale(0.08);
+      container.add(icon);
+      this.thoughtHappyCooldownUntil = Date.now() + 18000;
+      this.thoughtHappyTimer = this.time.delayedCall(3000, () => {
+        if (!this.thoughtContainer) return;
+        this.tweens.add({
+          targets: this.thoughtContainer,
+          alpha: 0,
+          duration: 350,
+          onComplete: () => this.hideThoughtBubble()
+        });
+      });
+    }
+
+    // 點擊頭頂情緒氣泡給予對應引導或快速觸發散步
+    container.setSize(48, 38);
+    container.setInteractive({ useHandCursor: true });
+    container.on('pointerdown', () => {
+      this.soundManager?.playClick();
+      this.handleThoughtBubbleClick(type);
+    });
+
+    this.thoughtContainer = container;
+  }
+
+  private handleThoughtBubbleClick(type: ThoughtType): void {
+    switch (type) {
+      case 'sick':
+        this.onToast?.('💉 狗狗生病求救中！快點下方「治療」或到商店買特效營養劑');
+        break;
+      case 'lonely':
+        this.onToast?.('😢 狗狗好孤單…請按住牠不放、溫柔撫摸 3 秒安撫牠吧！');
+        break;
+      case 'dirty':
+        this.onToast?.('🧼 環境太髒或該洗澡了！點擊地板大便或按「洗澡」搓泡泡吧');
+        break;
+      case 'hungry':
+        this.onToast?.('🍖 肚子咕嚕咕嚕叫了！快點下方「餵食」或買戰斧牛排');
+        break;
+      case 'sleepy':
+        this.onToast?.('🌙 狗狗想睡覺囉！點下方「關燈」讓牠回小窩睡個好覺吧');
+        break;
+      case 'walk':
+        this.onToast?.('🌳 狗狗好無聊想出門！馬上帶牠去公園散步吧！');
+        this.game.events.emit('request-outdoor');
+        break;
+      case 'happy':
+        this.onToast?.('💖 狗狗現在超級幸福滿足喔！');
+        break;
+      default:
+        break;
+    }
+  }
+
+  private hideThoughtBubble(): void {
+    this.thoughtType = 'none';
+    this.thoughtBlinkTween?.stop();
+    this.thoughtBlinkTween = undefined;
+    this.thoughtHappyTimer?.remove();
+    this.thoughtContainer?.destroy();
+    this.thoughtContainer = undefined;
+  }
+
+  // ==================== 觸控互動（短按摸頭 / 長按撫摸 / 搓泡泡洗澡） ====================
+
+  private setupPetAndSceneInput(): void {
+    this.petSprite.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (this.isBathingMode) {
+        this.lastScrubX = pointer.x;
+        this.lastScrubY = pointer.y;
+        return;
+      }
+      if (this.isPlayingAction || this.isPoopSequence) return;
+
+      this.isPointerOnPet = true;
+      this.isHoldPetting = false;
+
+      // 按住超過 280ms 進入「持續撫摸模式」
+      this.holdStartTimer?.remove();
+      this.holdStartTimer = this.time.delayedCall(280, () => {
+        if (this.isPointerOnPet && !this.isPlayingAction && !this.isBathingMode) {
+          this.startHoldPetting();
+        }
+      });
+    });
+
+    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer, currentlyOver: Phaser.GameObjects.GameObject[]) => {
+      // 空白處快速雙擊可替代「手機搖一搖甩毛」彩蛋（方便桌機與未授權陀螺儀時使用）
+      if (currentlyOver.length === 0 && !this.isBathingMode && !this.isPlayingAction) {
+        const now = Date.now();
+        if (now - this.lastBgTapTime < 340) {
+          this.lastBgTapTime = 0;
+          this.handleShakePet();
+        } else {
+          this.lastBgTapTime = now;
+        }
+      }
+      if (this.isBathingMode) {
+        this.lastScrubX = pointer.x;
+        this.lastScrubY = pointer.y;
+      }
+    });
+
+    this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+      if (!pointer.isDown) return;
+
+      // 滑動擦拭洗澡模式：在狗狗附近左右滑動搓泡泡
+      if (this.isBathingMode && this.bathSponge) {
+        this.handleBathScrubMove(pointer);
+      }
+    });
+
+    const onRelease = () => {
+      if (!this.isPointerOnPet) return;
+      this.isPointerOnPet = false;
+      this.holdStartTimer?.remove();
+
+      if (this.isHoldPetting) {
+        this.stopHoldPetting();
+      } else if (!this.isBathingMode && !this.isPlayingAction && !this.isPoopSequence) {
+        // 短按視為點擊摸頭（含撒嬌雙倍判定）
+        this.handlePetTap();
+      }
+    };
+
+    this.input.on('pointerup', onRelease);
+    this.input.on('pointerupoutside', onRelease);
+  }
+
+  /** 開始按住撫摸（按住超過 1.5 秒切換翻肚肚撒嬌 Frame 1；孤單時啟動 3 秒安撫進度條） */
+  private startHoldPetting(): void {
+    if (this.currentMood === 'sleeping') return;
+    this.isHoldPetting = true;
+    this.isBellyRubbing = false;
+    this.clearAttentionBubble();
+    this.stopAllPetTweens();
+
+    const isLonely = this.petManager.getState().isLonely;
+    this.setPetVisual('pet', isLonely ? 6 : 1);
+
+    // 輕微左右搖擺
+    this.holdRockTween = this.tweens.add({
+      targets: this.petSprite,
+      angle: { from: -4, to: 4 },
+      duration: 240,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut'
+    });
+
+    if (isLonely) {
+      // 孤單安撫模式：持續按住 3 秒累積至 100% 解除孤單
+      this.comfortElapsedMs = 0;
+      this.game.events.emit('comfort-hud', { active: true, progress: 0 });
+      this.comfortTimer?.remove();
+      this.comfortTimer = this.time.addEvent({
+        delay: 100,
+        loop: true,
+        callback: () => {
+          if (!this.isHoldPetting) return;
+          this.comfortElapsedMs += 100;
+          const pct = Math.min(100, Math.round((this.comfortElapsedMs / 3000) * 100));
+          this.game.events.emit('comfort-hud', { active: true, progress: pct });
+
+          if (this.comfortElapsedMs % 600 === 0) {
+            this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 104, 2);
+            this.soundManager?.playHappy();
+          }
+
+          if (this.comfortElapsedMs >= 3000) {
+            this.completeLonelyComfort();
+          }
+        }
+      });
+      return;
+    }
+
+    // 持續按住超過 1.5 秒：翻肚肚撒嬌（pet_extra Frame 1）並左右扭動噴大量愛心！
+    this.bellyRubTimer?.remove();
+    this.bellyRubTimer = this.time.delayedCall(1500, () => {
+      if (!this.isHoldPetting || !this.scene.isActive()) return;
+      this.isBellyRubbing = true;
+      this.setPetVisual('pet_extra', 1);
+      this.holdRockTween?.stop();
+      this.holdRockTween = this.tweens.add({
+        targets: this.petSprite,
+        angle: { from: -7, to: 7 },
+        duration: 210,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut'
+      });
+      this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 94, 5);
+    });
+
+    // 一般按住撫摸：立即給第一次回饋，之後每 1 秒觸發一次
+    const triggerTick = () => {
+      const res = this.petManager.petHoldTick(this.isBellyRubbing);
+      if (res.success) {
+        this.onToast?.(res.message);
+        if (this.petManager.hasSqueakyToy()) {
+          this.soundManager?.playSqueak();
+        } else {
+          this.soundManager?.playHappy();
+        }
+        this.spawnHeartBurst(
+          this.petSprite.x,
+          this.petSprite.y - 102,
+          this.isBellyRubbing ? 4 : 2
+        );
+        res.floatingTexts?.forEach((ft) =>
+          this.onFloatingText?.(
+            ft.text,
+            ft.tone,
+            this.petSprite.x / GAME_WIDTH,
+            (this.petSprite.y - 96) / GAME_HEIGHT
+          )
+        );
+      }
+    };
+
+    triggerTick();
+    this.holdTickTimer?.remove();
+    this.holdTickTimer = this.time.addEvent({
+      delay: 1000,
+      loop: true,
+      callback: triggerTick
+    });
+  }
+
+  private completeLonelyComfort(): void {
+    this.comfortTimer?.remove();
+    this.bellyRubTimer?.remove();
+    this.isHoldPetting = false;
+    this.isBellyRubbing = false;
+    this.isPointerOnPet = false;
+    this.holdRockTween?.stop();
+    this.petSprite.setAngle(0);
+    this.game.events.emit('comfort-hud', { active: false, progress: 0 });
+
+    const res = this.petManager.finishComfort();
+    this.onToast?.(res.message);
+    this.soundManager?.playHeal();
+
+    // 完成孤單安撫瞬間：開心地翻肚肚撒嬌（pet_extra Frame 1）扭動 + 滿天愛心
+    this.isPlayingAction = true;
+    this.setPetVisual('pet_extra', 1);
+    const wiggle = this.tweens.add({
+      targets: this.petSprite,
+      angle: { from: -7, to: 7 },
+      duration: 200,
+      yoyo: true,
+      repeat: 4,
+      ease: 'Sine.easeInOut',
+      onComplete: () => {
+        wiggle.stop();
+        this.petSprite.setAngle(0);
+        this.isPlayingAction = false;
+        this.applyMoodAnimation(this.currentMood, false);
+        this.scheduleNextWander(2000);
+      }
+    });
+    this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 106, 8);
+  }
+
+  private stopHoldPetting(): void {
+    if (!this.isHoldPetting) return;
+    this.isHoldPetting = false;
+    this.isBellyRubbing = false;
+    this.bellyRubTimer?.remove();
+    this.holdTickTimer?.remove();
+    this.comfortTimer?.remove();
+    this.game.events.emit('comfort-hud', { active: false, progress: 0 });
+    this.holdRockTween?.stop();
+    this.holdRockTween = undefined;
+    this.petSprite.setAngle(0);
+    if (!this.isPlayingAction && !this.isBathingMode) {
+      this.applyMoodAnimation(this.currentMood, false);
+      this.scheduleNextWander(2200);
+    }
+  }
+
+  // ==================== 自主走動 AI（Walk / Idle / Seek Attention） ====================
+
+  private canWander(): boolean {
+    return (
+      this.currentMood === 'normal' &&
+      !this.isPlayingAction &&
+      !this.isPoopSequence &&
+      !this.isBathingMode &&
+      !this.isHoldPetting &&
+      !this.isWalkingToBed
+    );
+  }
+
+  private scheduleNextWander(delayMs?: number): void {
+    this.wanderTimer?.remove();
+    const wait = delayMs ?? Phaser.Math.Between(3000, 6000);
+    this.wanderTimer = this.time.delayedCall(wait, () => {
+      this.performWanderDecision();
+    });
+  }
+
+  private performWanderDecision(): void {
+    if (!this.canWander()) {
+      this.scheduleNextWander(2500);
+      return;
+    }
+
+    const state = this.petManager.getState();
+    const mastered = this.petManager.getMasteredSkills();
+    const roll = Math.random();
+
+    // 0. 若有已精通 (100%) 的才藝，24% 機率主動表演才藝並開放點擊打賞 +10 金幣
+    if (mastered.length > 0 && roll < 0.24) {
+      const pick = mastered[Math.floor(Math.random() * mastered.length)];
+      this.playSkillPerformance(pick, true);
+      return;
+    }
+
+    // 1. 心情 > 70 時有 24% 機率主動走到中央偏前方撒嬌討摸
+    if (state.happiness > 70 && !this.isSeekingAttention && roll < 0.48) {
+      this.walkTo(this.basePetX, 392, () => {
+        if (!this.canWander()) return;
+        this.enterSeekAttentionState();
+      });
+      return;
+    }
+
+    // 2. 55% 機率閒晃走到地板隨機位置（大便 >= 2 坨時刻意避開大便）
+    if (roll < 0.83) {
+      this.clearAttentionBubble();
+      const target = this.pickSafeFloorPoint(state);
+      this.walkTo(target.x, target.y, () => {
+        if (!this.canWander()) return;
+        this.applyMoodAnimation(this.currentMood, false);
+        // 到達後偶爾左右轉頭張望
+        if (Math.random() < 0.5) {
+          this.time.delayedCall(700, () => {
+            if (this.canWander() && !this.walkTween) {
+              this.petSprite.setFlipX(!this.petSprite.flipX);
+            }
+          });
+        }
+        this.scheduleNextWander();
+      });
+      return;
+    }
+
+    // 3. 原地停下休息並轉頭張望
+    this.clearAttentionBubble();
+    this.petSprite.setFlipX(!this.petSprite.flipX);
+    this.applyMoodAnimation(this.currentMood, false);
+    this.scheduleNextWander();
+  }
+
+  /** 挑選地板行走目標點；若大便超過 2 坨則刻意避開大便周圍 */
+  private pickSafeFloorPoint(state: PetState): { x: number; y: number } {
+    const avoidPoops = state.poops.length >= 2;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const tx = Phaser.Math.Between(this.walkMinX, this.walkMaxX);
+      const ty = Phaser.Math.Between(this.walkMinY, this.walkMaxY);
+      if (Math.hypot(tx - this.petSprite.x, ty - this.petSprite.y) < 36) continue;
+
+      if (avoidPoops) {
+        const tooClose = state.poops.some((p) => {
+          const px = p.rx * GAME_WIDTH;
+          const py = p.ry * GAME_HEIGHT;
+          return Math.hypot(tx - px, ty - py) < 70;
+        });
+        if (tooClose) continue;
+      }
+      return { x: tx, y: ty };
+    }
+    return {
+      x: Phaser.Math.Between(this.walkMinX, this.walkMaxX),
+      y: Phaser.Math.Between(this.walkMinY, this.walkMaxY)
+    };
+  }
+
+  /** 讓狗狗平滑走到目標座標：往牆壁後方走時切換背影搖尾巴 (pet_extra Frame 2)，戴墨鏡時用墨鏡造型 */
+  private walkTo(targetX: number, targetY: number, onArrive?: () => void): void {
+    this.stopAllPetTweens();
+    const walkingAway = targetY < this.petSprite.y - 10;
+    const wearShades = this.petManager.getState().sunglassesMode;
+
+    if (walkingAway) {
+      this.setPetVisual('pet_extra', 2); // 背影搖尾巴往牆壁方向走
+      this.petSprite.setFlipX(targetX < this.petSprite.x);
+    } else if (wearShades) {
+      this.setPetVisual('pet_extra', 3); // 酷炫墨鏡造型（原圖面朝左）
+      this.petSprite.setFlipX(targetX > this.petSprite.x);
+    } else {
+      this.setPetVisual('pet', 3); // 一般走路幀
+      this.petSprite.setFlipX(targetX < this.petSprite.x);
+    }
+
+    const dist = Math.hypot(targetX - this.petSprite.x, targetY - this.petSprite.y);
+    const duration = Math.max(550, Math.min(2200, Math.round(dist * 11)));
+
+    // 走路輕快小跳動
+    this.walkHopTween = this.tweens.add({
+      targets: this.petSprite,
+      scaleY: this.activePetScale * 1.06,
+      scaleX: this.activePetScale * 0.96,
+      duration: 165,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut'
+    });
+
+    this.walkTween = this.tweens.add({
+      targets: this.petSprite,
+      x: targetX,
+      y: targetY,
+      duration,
+      ease: 'Sine.easeInOut',
+      onUpdate: () => {
+        this.petShadow.setPosition(this.petSprite.x, this.petSprite.y - 5);
+        // 狗狗深度限制在 20 ~ 29 之間，確保海綿、針筒、泡泡與愛心永遠在狗狗上方
+        this.petSprite.setDepth(20 + Math.max(0, Math.min(9, Math.round((this.petSprite.y - 320) / 10))));
+      },
+      onComplete: () => {
+        this.walkTween = undefined;
+        this.walkHopTween?.stop();
+        this.walkHopTween = undefined;
+        this.petSprite.setScale(this.activePetScale);
+        onArrive?.();
+      }
+    });
+  }
+
+  /** 進入主動討摸／撒嬌狀態，透過原生高解析度 DOM 顯示「汪！💖」氣泡 */
+  private enterSeekAttentionState(): void {
+    this.clearAttentionBubble();
+    this.isSeekingAttention = true;
+    this.applyMoodAnimation('normal', false);
+
+    this.game.events.emit('attention-bubble', true);
+    this.soundManager?.playHappy();
+
+    // 撒嬌等待 5.5 秒，沒點到就自然結束繼續自由活動
+    this.attentionExpireTimer = this.time.delayedCall(5500, () => {
+      this.clearAttentionBubble();
+      this.scheduleNextWander(2000);
+    });
+  }
+
+  private clearAttentionBubble(): void {
+    this.isSeekingAttention = false;
+    this.attentionExpireTimer?.remove();
+    this.attentionExpireTimer = undefined;
+    this.game.events.emit('attention-bubble', false);
+  }
+
+  // ==================== 擬真在線大便與臭氣粒子 ====================
+
+  private startOnlinePoopAndStinkLoops(): void {
+    // 在線每 3 分鐘檢查一次是否觸發擬真上廁所表演
+    this.onlinePoopTimer = this.time.addEvent({
+      delay: 180000,
+      loop: true,
+      callback: () => {
+        if (this.canWander() && this.petManager.getState().poops.length < 3) {
+          this.triggerLivePoopSequence();
+        }
+      }
+    });
+
+    // 若大便 >= 2 坨，每 2.2 秒在狗狗頭頂冒出臭臭煙霧／蒼蠅粒子
+    this.stinkTimer = this.time.addEvent({
+      delay: 2200,
+      loop: true,
+      callback: () => {
+        const state = this.petManager.getState();
+        if (state.poops.length >= 2 && !state.isSleeping && this.petSprite.active) {
+          this.spawnStinkParticles(this.petSprite.x, this.petSprite.y - 108);
+        }
+      }
+    });
+  }
+
+  /** 餵食後排程一段消化時間，擬真觸發上廁所預告 */
+  private schedulePostFeedPoop(): void {
+    this.postFeedPoopTimer?.remove();
+    const delay = Phaser.Math.Between(14000, 22000);
+    this.postFeedPoopTimer = this.time.delayedCall(delay, () => {
+      if (this.canWander() && this.petManager.getState().poops.length < 3) {
+        this.triggerLivePoopSequence();
+      }
+    });
+  }
+
+  /** 擬真大便表演：轉身背對鏡頭 (pet_extra Frame 2) 發抖臉紅 1.5 秒 -> 屁股後方生成大便 -> 主動走開 */
+  private triggerLivePoopSequence(): void {
+    if (this.isPoopSequence || this.isPlayingAction || this.isBathingMode) return;
+    if (this.petManager.getState().poops.length >= 3) return;
+
+    this.isPoopSequence = true;
+    this.clearAttentionBubble();
+    this.stopAllPetTweens();
+    this.setPetVisual('pet_extra', 2); // 轉身背影搖尾巴準備上廁所
+    this.petSprite.setTint(0xffb4c4); // 害羞臉紅效果
+
+    const originX = this.petSprite.x;
+    const originY = this.petSprite.y;
+
+    // 微微左右發抖 1.5 秒
+    const shiver = this.tweens.add({
+      targets: this.petSprite,
+      x: originX + 3,
+      duration: 60,
+      yoyo: true,
+      repeat: 12
+    });
+
+    this.time.delayedCall(1500, () => {
+      shiver.stop();
+      if (!this.scene.isActive()) return;
+
+      this.petSprite.clearTint();
+      this.petSprite.x = originX;
+
+      // 在狗狗當下站立位置的後方生成一坨大便
+      const behindOffset = this.petSprite.flipX ? 44 : -44;
+      const poopX = Phaser.Math.Clamp(originX + behindOffset, 46, GAME_WIDTH - 46);
+      const poopY = Phaser.Math.Clamp(originY - 8, 322, 404);
+      const rx = poopX / GAME_WIDTH;
+      const ry = poopY / GAME_HEIGHT;
+
+      const created = this.petManager.spawnPoopAt(rx, ry);
+      if (created) {
+        this.soundManager?.playPoop();
+        this.onToast?.('💩 噗～狗狗上廁所了！直接點大便可以鏟除喔');
+      }
+
+      // 大便後主動往前方走開
+      const escapeDir = this.petSprite.flipX ? -1 : 1;
+      const escapeX = Phaser.Math.Clamp(originX + escapeDir * 72, this.walkMinX, this.walkMaxX);
+      const escapeY = Phaser.Math.Clamp(originY - 12, this.walkMinY, this.walkMaxY);
+
+      this.isPoopSequence = false;
+      this.walkTo(escapeX, escapeY, () => {
+        this.applyMoodAnimation(this.currentMood, false);
+        this.scheduleNextWander();
+      });
+    });
+  }
+
+  private spawnStinkParticles(originX: number, originY: number): void {
+    // 綠色像素臭氣煙霧
+    for (let i = 0; i < 3; i++) {
+      const puff = this.add
+        .rectangle(
+          originX + (Math.random() - 0.5) * 44,
+          originY + (Math.random() - 0.5) * 14,
+          6,
+          6,
+          0x8bc34a,
+          0.85
+        )
+        .setDepth(42);
+      this.tweens.add({
+        targets: puff,
+        y: puff.y - 32,
+        x: puff.x + (Math.random() - 0.5) * 20,
+        alpha: 0,
+        duration: 950,
+        ease: 'Sine.easeOut',
+        onComplete: () => puff.destroy()
+      });
+    }
+    // 嗡嗡小黑點（像素蒼蠅）
+    const fly = this.add
+      .rectangle(originX + (Math.random() - 0.5) * 40, originY - 6, 4, 4, 0x111111, 1)
+      .setDepth(43);
+    this.tweens.add({
+      targets: fly,
+      x: fly.x + (Math.random() < 0.5 ? 28 : -28),
+      y: fly.y - 18,
+      alpha: 0,
+      duration: 800,
+      onComplete: () => fly.destroy()
+    });
+  }
+
+  // ==================== 滑動擦拭洗澡（搓泡泡模式） ====================
+
+  private startScrubBathMode(): void {
+    if (this.isBathingMode) {
+      this.onToast?.('🫧 繼續用手指在狗狗身上左右滑動搓泡泡！');
+      return;
+    }
+
+    this.isBathingMode = true;
+    this.bathProgress = 0;
+    this.clearAttentionBubble();
+    this.stopAllPetTweens();
+    this.petSprite.anims.stop();
+    this.petSprite.setFrame(1);
+
+    // 讓狗狗移回偏中央方便手機單手搓泡泡
+    this.petSprite.setPosition(this.basePetX, this.basePetY);
+    this.petShadow.setPosition(this.basePetX, this.basePetY - 5);
+
+    // 身上顯示可隨手指滑動的海綿 (items_sheet Frame 3)，層級高於狗狗本體
+    this.bathSponge = this.add
+      .sprite(this.basePetX + 36, this.basePetY - 62, 'items', 3)
+      .setScale(0.21)
+      .setDepth(48);
+
+    // 通知外部原生高解析度 DOM 顯示洗澡進度條
+    this.game.events.emit('bath-hud', { active: true, progress: 0 });
+  }
+
+  private handleBathScrubMove(pointer: Phaser.Input.Pointer): void {
+    if (!this.bathSponge) return;
+
+    const sx = Phaser.Math.Clamp(pointer.x, this.petSprite.x - 86, this.petSprite.x + 86);
+    const sy = Phaser.Math.Clamp(pointer.y, this.petSprite.y - 120, this.petSprite.y - 10);
+    this.bathSponge.setPosition(sx, sy);
+
+    const dist = Math.hypot(pointer.x - this.lastScrubX, pointer.y - this.lastScrubY);
+    this.lastScrubX = pointer.x;
+    this.lastScrubY = pointer.y;
+
+    const nearDog =
+      Math.abs(pointer.x - this.petSprite.x) < 96 &&
+      pointer.y > this.petSprite.y - 135 &&
+      pointer.y < this.petSprite.y + 15;
+
+    if (!nearDog || dist < 4) return;
+
+    this.bathProgress = Math.min(100, this.bathProgress + dist * 0.22);
+    this.game.events.emit('bath-hud', { active: true, progress: Math.round(this.bathProgress) });
+
+    const now = this.time.now;
+    if (now > this.bathBubbleCooldown) {
+      this.bathBubbleCooldown = now + 95;
+      this.spawnBubbleSparkles(sx, sy);
+    }
+
+    if (this.bathProgress >= 100) {
+      this.exitBathMode(true);
+    }
+  }
+
+  private exitBathMode(completed: boolean): void {
+    if (!this.isBathingMode) return;
+    this.isBathingMode = false;
+
+    this.bathSponge?.destroy();
+    this.bathSponge = undefined;
+    this.game.events.emit('bath-hud', { active: false, progress: 0 });
+
+    if (completed) {
+      this.soundManager?.playClean();
+      const res = this.petManager.finishScrubBath();
+      this.onToast?.(res.message);
+      this.onFloatingText?.(
+        '+45 清潔',
+        'good',
+        this.petSprite.x / GAME_WIDTH,
+        (this.petSprite.y - 105) / GAME_HEIGHT
+      );
+
+      // 閃出潔淨光芒與滿溢愛心星星
+      const flash = this.add
+        .circle(this.petSprite.x, this.petSprite.y - 56, 20, 0xffffff, 0.75)
+        .setDepth(44);
+      this.tweens.add({
+        targets: flash,
+        scale: 5,
+        alpha: 0,
+        duration: 420,
+        ease: 'Cubic.easeOut',
+        onComplete: () => flash.destroy()
+      });
+      this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 108, 4);
+    }
+
+    this.applyMoodAnimation(this.currentMood, false);
+    this.scheduleNextWander(2400);
+  }
+
+  // ==================== 狀態同步 ====================
+
+  private handleRefreshDayNight(): void {
+    this.dayNightSystem.refreshBySystemTime(true);
+    if (this.petManager) {
+      this.dayNightSystem.setLightsOff(this.petManager.getState().isSleeping);
+    }
+  }
+
+  private syncSceneWithState(state: PetState, mood: PetMoodState): void {
+    if (
+      this.previousMood !== null &&
+      this.previousMood !== mood &&
+      (mood === 'sick' || mood === 'sad')
+    ) {
+      this.soundManager?.playAlert();
+    }
+    this.previousMood = mood;
+    this.currentMood = mood;
+
+    // 依目前裝備款式即時重繪房間小窩
+    if (state.currentBed !== this.renderedBedType) {
+      this.drawPetBed(state.currentBed);
+    }
+
+    // 睡眠時若正在走往小窩途中，等抵達小窩再熄燈；其餘立即同步
+    if (!this.isWalkingToBed) {
+      this.dayNightSystem.setLightsOff(state.isSleeping);
+    }
+    this.syncPoops(state);
+    this.syncRobotVacuum(state);
+    this.syncThoughtBubble(state);
+
+    if (mood !== 'normal') {
+      this.clearAttentionBubble();
+      if (mood === 'sleeping') {
+        this.exitBathMode(false);
+        this.stopHoldPetting();
+      }
+    }
+
+    if (
+      !this.isPlayingAction &&
+      !this.isPoopSequence &&
+      !this.isBathingMode &&
+      !this.isHoldPetting &&
+      !this.isWalkingToBed &&
+      !this.walkTween
+    ) {
+      // 剛開啟網頁時若原本就是睡眠狀態，直接讓狗狗睡在小窩上
+      if (mood === 'sleeping') {
+        const spot = this.getBedSleepSpot();
+        this.petSprite.setPosition(spot.x, spot.y);
+        this.applyMoodAnimation('sleeping', false);
+      } else if (state.isLonely) {
+        // 孤單焦慮狀態：主動坐在中央偏前方流淚等待安撫
+        this.petSprite.setPosition(this.basePetX, 392);
+        this.applyMoodAnimation('sad', false);
+      } else {
+        this.applyMoodAnimation(mood, mood === 'sick');
+      }
+    }
+  }
+
+  /** 同步地板大便精靈，每坨大便皆支援「直接點擊鏟除並賺取勤勞金幣」 */
+  private syncPoops(state: PetState): void {
+    const activeIds = new Set(state.poops.map((p) => p.id));
+
+    for (const [id, sprite] of this.poopSprites.entries()) {
+      if (!activeIds.has(id)) {
+        this.tweens.add({
+          targets: sprite,
+          scale: 0,
+          alpha: 0,
+          duration: 240,
+          ease: 'Back.easeIn',
+          onComplete: () => sprite.destroy()
+        });
+        this.poopSprites.delete(id);
+      }
+    }
+
+    for (const poop of state.poops) {
+      if (!this.poopSprites.has(poop.id)) {
+        const px = Math.round(poop.rx * GAME_WIDTH);
+        const py = Math.round(poop.ry * GAME_HEIGHT);
+        const sprite = this.add
+          .sprite(px, py, 'items', 1)
+          .setScale(0.14)
+          .setDepth(15)
+          .setInteractive({ useHandCursor: true });
+
+        // 直接點擊地板大便即可鏟除！
+        sprite.on('pointerdown', () => {
+          const res = this.petManager.cleanSinglePoop(poop.id);
+          if (res.success) {
+            this.soundManager?.playClean();
+            this.onToast?.(res.message);
+            this.spawnHeartBurst(px, py - 18, 2);
+            this.onFloatingText?.('+12 清潔', 'good', px / GAME_WIDTH, (py - 18) / GAME_HEIGHT);
+            if (res.bonusCoins && res.bonusCoins > 0) {
+              this.onFloatingText?.(
+                `+${res.bonusCoins} 🪙`,
+                'coin',
+                px / GAME_WIDTH,
+                (py - 42) / GAME_HEIGHT
+              );
+            }
+          }
+        });
+
+        this.tweens.add({
+          targets: sprite,
+          y: py - 4,
+          duration: 900 + Math.random() * 400,
+          yoyo: true,
+          repeat: -1,
+          ease: 'Sine.easeInOut'
+        });
+
+        this.poopSprites.set(poop.id, sprite);
+      }
+    }
+  }
+
+  /** 同步房間右下角像素自動掃地機器人 */
+  private syncRobotVacuum(state: PetState): void {
+    if (!state.unlockedItems.robotVacuum) {
+      if (this.robotContainer) {
+        this.robotPatrolTween?.stop();
+        this.robotContainer.destroy();
+        this.robotContainer = undefined;
+        this.robotLed = undefined;
+      }
+      return;
+    }
+
+    if (!this.robotContainer) {
+      const container = this.add.container(306, 404).setDepth(16);
+      const g = this.add.graphics();
+      g.fillStyle(0x000000, 0.28);
+      g.fillEllipse(0, 10, 44, 12);
+      g.fillStyle(0x16192b, 1);
+      g.fillRoundedRect(-22, -10, 44, 20, 8);
+      g.fillStyle(0xdbe3f5, 1);
+      g.fillRoundedRect(-19, -8, 38, 12, 6);
+      g.fillStyle(0x9aa6c9, 1);
+      g.fillRect(-16, 2, 32, 4);
+      g.fillStyle(0x3a4366, 1);
+      g.fillRect(-14, -4, 28, 4);
+
+      const led = this.add.rectangle(0, -2, 6, 4, 0x4ef08a, 1);
+      container.add([g, led]);
+
+      container.setSize(48, 28);
+      container.setInteractive({ useHandCursor: true });
+      container.on('pointerdown', () => {
+        this.soundManager?.playClick();
+        const cur = this.petManager.getState();
+        if (cur.robotCharges <= 0) {
+          const res = this.petManager.rechargeRobot();
+          this.onToast?.(res.message);
+          if (res.success) this.soundManager?.playClean();
+          else this.soundManager?.playAlert();
+        } else {
+          this.onToast?.(`🧹 掃地機器人待命中（剩餘電量 ${cur.robotCharges}/3 次）`);
+        }
+      });
+
+      this.robotContainer = container;
+      this.robotLed = led;
+    }
+
+    const hasPower = state.robotCharges > 0;
+    this.robotLed?.setFillStyle(hasPower ? 0x4ef08a : 0xff4757, 1);
+
+    if (hasPower && !this.robotPatrolTween) {
+      this.robotPatrolTween = this.tweens.add({
+        targets: this.robotContainer,
+        x: 288,
+        duration: 2400,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut'
+      });
+    } else if (!hasPower && this.robotPatrolTween) {
+      this.robotPatrolTween.stop();
+      this.robotPatrolTween = undefined;
+    }
+  }
+
+  private applyMoodAnimation(mood: PetMoodState, resetToCenter = true): void {
+    this.stopAllPetTweens();
+    if (resetToCenter) {
+      this.petSprite.setFlipX(false);
+      this.petSprite.setPosition(this.basePetX, this.basePetY);
+    }
+
+    const isLyingDown = mood === 'sleeping' || mood === 'sick';
+    this.petShadow.setPosition(this.petSprite.x, this.petSprite.y - 5);
+    this.petShadow.setSize(isLyingDown ? 148 : 114, isLyingDown ? 18 : 20);
+
+    switch (mood) {
+      case 'sleeping':
+        this.activePetScale = this.basePetScale;
+        this.petSprite.setTexture('pet', 4).setScale(this.basePetScale).play('pet-sleep', true);
+        this.startBreathingTween(0.025, 1600);
+        break;
+      case 'sick':
+        this.activePetScale = this.basePetScale;
+        this.petSprite.setTexture('pet', 7).setScale(this.basePetScale).play('pet-sick', true);
+        break;
+      case 'sad':
+        this.activePetScale = this.basePetScale;
+        this.petSprite.setTexture('pet', 6).setScale(this.basePetScale).play('pet-sad', true);
+        break;
+      case 'normal':
+      default:
+        if (this.petManager && this.petManager.getState().sunglassesMode) {
+          // 酷炫墨鏡待機造型（pet_extra Frame 3）
+          this.setPetVisual('pet_extra', 3);
+        } else {
+          this.activePetScale = this.basePetScale;
+          this.petSprite.setTexture('pet', 0).setScale(this.basePetScale).play('pet-idle', true);
+        }
+        this.startBreathingTween(0.03, 1100);
+        break;
+    }
+  }
+
+  private startBreathingTween(amount: number, duration: number): void {
+    this.breatheTween?.stop();
+    this.breatheTween = this.tweens.add({
+      targets: this.petSprite,
+      scaleY: this.activePetScale * (1 + amount),
+      scaleX: this.activePetScale * (1 - amount * 0.4),
+      duration,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut'
+    });
+  }
+
+  // ==================== 互動觸發與特效演出 ====================
+
+  private handleExternalAction(action: PetActionType): void {
+    if (action === 'sleep') {
+      this.exitBathMode(false);
+      this.stopHoldPetting();
+      this.clearAttentionBubble();
+      this.hideThoughtBubble();
+      this.isPlayingAction = false;
+
+      const isNowSleeping = this.petManager.getState().isSleeping;
+      if (isNowSleeping) {
+        // 先自動走到左側小窩對應落點，抵達後再趴下睡覺並關燈
+        this.isWalkingToBed = true;
+        const spot = this.getBedSleepSpot();
+        this.walkTo(spot.x, spot.y, () => {
+          this.isWalkingToBed = false;
+          if (!this.scene.isActive()) return;
+          this.dayNightSystem.setLightsOff(true);
+          this.applyMoodAnimation('sleeping', false);
+        });
+      } else {
+        // 開燈醒來：從小窩站起並伸懶腰，再恢復自由走動
+        this.isWalkingToBed = false;
+        this.dayNightSystem.setLightsOff(false);
+        this.playWakeUpStretch();
+      }
+      return;
+    }
+
+    if (action === 'clean') {
+      if (this.isPlayingAction || this.isPoopSequence) return;
+      this.startScrubBathMode();
+      return;
+    }
+
+    if (this.isPlayingAction || this.isPoopSequence) {
+      return;
+    }
+    if (this.isBathingMode) {
+      this.exitBathMode(false);
+    }
+    this.clearAttentionBubble();
+
+    switch (action) {
+      case 'feed':
+        this.playFeedEffect();
+        break;
+      case 'play':
+        this.playBallEffect();
+        break;
+      case 'heal':
+        this.playHealEffect();
+        break;
+      case 'cake':
+        this.playCakeCelebrationEffect();
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** 睡醒時從小窩站起並伸懶腰（微幅拉長 ScaleY），再走回房間活動 */
+  private playWakeUpStretch(): void {
+    this.isPlayingAction = true;
+    this.stopAllPetTweens();
+    this.petSprite.anims.stop();
+    this.petSprite.setFrame(1);
+    this.petSprite.setFlipX(false);
+
+    this.tweens.add({
+      targets: this.petSprite,
+      scaleY: this.basePetScale * 1.16,
+      scaleX: this.basePetScale * 0.9,
+      duration: 320,
+      yoyo: true,
+      hold: 240,
+      ease: 'Sine.easeInOut',
+      onComplete: () => {
+        this.petSprite.setScale(this.basePetScale);
+        this.isPlayingAction = false;
+        this.walkTo(this.basePetX, this.basePetY, () => {
+          this.applyMoodAnimation(this.currentMood, false);
+          this.syncThoughtBubble(this.petManager.getState());
+          this.scheduleNextWander(2500);
+        });
+      }
+    });
+  }
+
+  /** 短按點擊寵物：優先處理深夜彩蛋、才藝打賞、撒嬌雙倍或一般摸頭 */
+  private handlePetTap(): void {
+    // 1. 深夜暖心氣泡進行中：撫摸獲得熬夜陪伴獎章
+    if (this.isNightWhisperActive) {
+      this.isNightWhisperActive = false;
+      this.nightWhisperTimer?.remove();
+      this.game.events.emit('night-whisper', false);
+      const res = this.petManager.claimNightCompanionReward();
+      this.onToast?.(res.message);
+      this.soundManager?.playHeal();
+      this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 108, 4);
+      if (this.currentMood === 'sleeping') {
+        this.applyMoodAnimation('sleeping', false);
+      }
+      return;
+    }
+
+    // 2. 自主才藝表演打賞（+10 金幣）
+    if (this.activeTrickTip) {
+      const skill = this.activeTrickTip;
+      this.activeTrickTip = null;
+      this.trickTipExpireTimer?.remove();
+      const res = this.petManager.claimTrickTip(skill);
+      this.onToast?.(res.message);
+      this.soundManager?.playClean();
+      this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 110, 5);
+      this.onFloatingText?.(
+        '+10 🪙',
+        'coin',
+        this.petSprite.x / GAME_WIDTH,
+        (this.petSprite.y - 116) / GAME_HEIGHT
+      );
+      return;
+    }
+
+    // 3. 孤單時提示需要「按住 3 秒」安撫
+    if (this.petManager.getState().isLonely) {
+      this.onToast?.('😢 狗狗好孤單…請按住狗狗不放持續撫摸 3 秒安撫牠！');
+      this.soundManager?.playAlert();
+      return;
+    }
+
+    const wasSeeking = this.isSeekingAttention;
+    this.clearAttentionBubble();
+
+    const result = this.petManager.petTouch(wasSeeking);
+    this.onToast?.(result.message);
+    result.floatingTexts?.forEach((ft) =>
+      this.onFloatingText?.(
+        ft.text,
+        ft.tone,
+        this.petSprite.x / GAME_WIDTH,
+        (this.petSprite.y - 102) / GAME_HEIGHT
+      )
+    );
+
+    if (this.petManager.hasSqueakyToy()) {
+      this.soundManager?.playSqueak();
+    } else {
+      this.soundManager?.playHappy();
+    }
+
+    this.tweens.add({
+      targets: this.petSprite,
+      scaleX: this.activePetScale * 1.14,
+      scaleY: this.activePetScale * 0.88,
+      duration: 100,
+      yoyo: true,
+      ease: 'Quad.easeOut',
+      onComplete: () => {
+        if (!this.isPlayingAction) {
+          this.petSprite.setScale(this.activePetScale);
+        }
+      }
+    });
+
+    this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 108, wasSeeking ? 5 : 2);
+  }
+
+  // ==================== 才藝訓練演出、深夜彩蛋與手機搖一搖甩毛 ====================
+
+  private handleTrainSkill(skillId: SkillId): void {
+    if (this.isPlayingAction || this.isPoopSequence || this.isBathingMode) return;
+    this.playSkillPerformance(skillId, false);
+  }
+
+  /** 播放 3 項才藝演出（sit 坐下 / spin 轉圈圈 / playDead 裝死）；自主表演時開放點擊打賞 +10 🪙 */
+  private playSkillPerformance(skillId: SkillId, isAutonomous: boolean): void {
+    this.isPlayingAction = true;
+    this.clearAttentionBubble();
+    this.stopAllPetTweens();
+    this.petSprite.anims.stop();
+
+    if (isAutonomous) {
+      this.activeTrickTip = skillId;
+      this.onToast?.('🌟 狗狗主動表演才藝囉！快點牠給 +10 🪙 打賞！');
+      this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 118, 3);
+      this.trickTipExpireTimer?.remove();
+      this.trickTipExpireTimer = this.time.delayedCall(5200, () => {
+        this.activeTrickTip = null;
+      });
+    }
+
+    const finish = () => {
+      this.isPlayingAction = false;
+      this.applyMoodAnimation(this.currentMood, false);
+      this.scheduleNextWander(2600);
+    };
+
+    if (skillId === 'shake') {
+      // 握手（Shake Hands）：顯示 pet_extra Frame 0 舉手握手維持 2.5 秒 + 星星氣泡
+      this.setPetVisual('pet_extra', 0);
+      this.soundManager?.playHappy();
+      this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 114, 3);
+      this.tweens.add({
+        targets: this.petSprite,
+        y: this.petSprite.y - 6,
+        duration: 280,
+        yoyo: true,
+        repeat: 2,
+        ease: 'Sine.easeInOut'
+      });
+      this.time.delayedCall(2500, () => finish());
+    } else if (skillId === 'sit') {
+      // 坐下：站立 Frame 0 -> 坐姿 Frame 2 維持 2 秒
+      this.setPetVisual('pet', 0);
+      this.time.delayedCall(320, () => {
+        if (!this.scene.isActive()) return;
+        this.setPetVisual('pet', 2);
+        this.soundManager?.playHappy();
+        this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 108, 2);
+        this.time.delayedCall(2000, () => finish());
+      });
+    } else if (skillId === 'spin') {
+      // 轉圈圈：連續快速切換 setFlipX 4 次搭配小跳躍 Tween
+      this.setPetVisual('pet', 1);
+      this.soundManager?.playHappy();
+      let flips = 0;
+      const baseY = this.petSprite.y;
+      this.time.addEvent({
+        delay: 240,
+        repeat: 3,
+        callback: () => {
+          flips++;
+          this.petSprite.setFlipX(!this.petSprite.flipX);
+          this.tweens.add({
+            targets: this.petSprite,
+            y: baseY - 18,
+            duration: 110,
+            yoyo: true,
+            ease: 'Quad.easeOut'
+          });
+          if (flips === 4) {
+            this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 110, 3);
+            this.time.delayedCall(350, () => finish());
+          }
+        }
+      });
+    } else {
+      // 裝死：趴地 Frame 7 不動 2.5 秒 -> 跳起吐舌開心 Frame 1 冒愛心
+      this.setPetVisual('pet', 7);
+      this.soundManager?.playClick();
+      this.time.delayedCall(2500, () => {
+        if (!this.scene.isActive()) return;
+        this.setPetVisual('pet', 1);
+        this.soundManager?.playHappy();
+        const baseY = this.petSprite.y;
+        this.tweens.add({
+          targets: this.petSprite,
+          y: baseY - 28,
+          duration: 190,
+          yoyo: true,
+          ease: 'Back.easeOut',
+          onComplete: () => {
+            this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 110, 4);
+            finish();
+          }
+        });
+      });
+    }
+  }
+
+  /** 深夜暖心彩蛋（00:30 ~ 05:00）：即使正在睡覺也短暫睜眼關心主人 */
+  private checkLateNightEasterEgg(): void {
+    if (this.nightWhisperShownThisSession || !this.petManager.isLateNightTime()) return;
+    this.nightWhisperShownThisSession = true;
+
+    this.time.delayedCall(1200, () => {
+      if (!this.scene.isActive()) return;
+      this.isNightWhisperActive = true;
+      this.stopAllPetTweens();
+      this.petSprite.anims.stop();
+      this.petSprite.setFrame(0); // 短暫睜眼看向玩家
+      this.game.events.emit('night-whisper', true);
+      this.soundManager?.playHappy();
+
+      this.nightWhisperTimer = this.time.delayedCall(8000, () => {
+        this.isNightWhisperActive = false;
+        this.game.events.emit('night-whisper', false);
+        if (!this.isPlayingAction) {
+          this.applyMoodAnimation(this.currentMood, false);
+        }
+      });
+    });
+  }
+
+  /** 手機搖一搖（或雙擊背景）：狗狗快速左右晃動甩毛，每日最多 3 次甩出 3~8 金幣 */
+  private handleShakePet(): void {
+    if (this.isPlayingAction || this.isBathingMode || this.isPoopSequence) return;
+    const res = this.petManager.triggerShakeFuzz();
+    this.onToast?.(res.message);
+    if (!res.success) {
+      this.soundManager?.playAlert();
+      return;
+    }
+
+    this.isPlayingAction = true;
+    this.stopAllPetTweens();
+    this.petSprite.anims.stop();
+    this.petSprite.setFrame(1);
+    this.soundManager?.playClean();
+
+    const originX = this.petSprite.x;
+    // 快速左右晃動模擬甩毛
+    this.tweens.add({
+      targets: this.petSprite,
+      x: originX + 7,
+      angle: { from: -9, to: 9 },
+      duration: 60,
+      yoyo: true,
+      repeat: 7,
+      onComplete: () => {
+        this.petSprite.x = originX;
+        this.petSprite.setAngle(0);
+        this.isPlayingAction = false;
+        this.applyMoodAnimation(this.currentMood, false);
+      }
+    });
+
+    // 噴出毛髮星星與金幣飄字
+    this.spawnHeartBurst(originX, this.petSprite.y - 84, 3);
+    if (res.bonusCoins && res.bonusCoins > 0) {
+      this.onFloatingText?.(
+        `+${res.bonusCoins} 🪙`,
+        'coin',
+        originX / GAME_WIDTH,
+        (this.petSprite.y - 112) / GAME_HEIGHT
+      );
+    }
+  }
+
+  /** 1. 🍖 餵食：狗碗 (Frame 0) 出現 3 秒，吃完後排程消化上廁所 */
+  private playFeedEffect(): void {
+    this.isPlayingAction = true;
+    this.stopAllPetTweens();
+    this.petSprite.anims.stop();
+    this.petSprite.setFlipX(false);
+    this.petSprite.setPosition(this.basePetX, this.basePetY);
+    this.petShadow.setPosition(this.basePetX, this.basePetY - 5);
+
+    const bowl = this.add
+      .sprite(this.basePetX + 80, this.basePetY - 12, 'items', 0)
+      .setScale(0)
+      .setDepth(25);
+
+    this.tweens.add({
+      targets: bowl,
+      scale: 0.17,
+      duration: 240,
+      ease: 'Back.easeOut'
+    });
+
+    this.petSprite.setFrame(2);
+
+    this.time.delayedCall(900, () => {
+      if (!this.scene.isActive()) return;
+      this.petSprite.setFrame(3);
+      this.soundManager?.playFeed();
+      this.spawnHeartBurst(this.basePetX, this.basePetY - 110, 3);
+
+      this.tweens.add({
+        targets: this.petSprite,
+        y: this.basePetY - 8,
+        duration: 220,
+        yoyo: true,
+        repeat: 3,
+        ease: 'Sine.easeInOut'
+      });
+    });
+
+    this.time.delayedCall(3000, () => {
+      this.tweens.add({
+        targets: bowl,
+        scale: 0,
+        alpha: 0,
+        duration: 220,
+        onComplete: () => bowl.destroy()
+      });
+      this.isPlayingAction = false;
+      this.applyMoodAnimation(this.currentMood, false);
+      this.scheduleNextWander(2500);
+      // 餵食後過一段時間自然觸發上廁所預告
+      this.schedulePostFeedPoop();
+    });
+  }
+
+  /** 3. 🎾 玩耍：丟出網球（傳說黃金球附帶金色星星尾跡） */
+  private playBallEffect(): void {
+    this.isPlayingAction = true;
+    this.stopAllPetTweens();
+    this.petSprite.anims.stop();
+    this.petSprite.setPosition(this.basePetX, this.basePetY);
+    this.petShadow.setPosition(this.basePetX, this.basePetY - 5);
+    this.petSprite.setFrame(3);
+    this.soundManager?.playHappy();
+
+    const hasGoldenBall = this.petManager.hasGoldenBall();
+    const ball = this.add
+      .sprite(36, 170, 'items', 2)
+      .setScale(hasGoldenBall ? 0.16 : 0.14)
+      .setDepth(30);
+
+    let trailTimer: Phaser.Time.TimerEvent | undefined;
+    if (hasGoldenBall) {
+      ball.setTint(0xffd700);
+      trailTimer = this.time.addEvent({
+        delay: 75,
+        loop: true,
+        callback: () => {
+          if (!ball.active) return;
+          const star = this.add
+            .sprite(
+              ball.x + (Math.random() - 0.5) * 14,
+              ball.y + (Math.random() - 0.5) * 14,
+              'items',
+              5
+            )
+            .setScale(0.065)
+            .setTint(0xffdf4d)
+            .setDepth(29);
+          this.tweens.add({
+            targets: star,
+            alpha: 0,
+            scale: 0.02,
+            y: star.y - 16,
+            duration: 380,
+            onComplete: () => star.destroy()
+          });
+        }
+      });
+    }
+
+    this.tweens.add({
+      targets: ball,
+      x: 316,
+      angle: 720,
+      duration: 1200,
+      yoyo: true,
+      ease: 'Sine.easeInOut'
+    });
+
+    this.tweens.add({
+      targets: ball,
+      y: 354,
+      duration: 380,
+      yoyo: true,
+      repeat: 5,
+      ease: 'Bounce.easeOut'
+    });
+
+    this.tweens.chain({
+      targets: this.petSprite,
+      tweens: [
+        {
+          x: this.basePetX + 74,
+          duration: 600,
+          ease: 'Sine.easeInOut',
+          onStart: () => this.petSprite.setFlipX(false),
+          onUpdate: () => {
+            this.petShadow.x = this.petSprite.x;
+          },
+          onComplete: () => this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 106, 2)
+        },
+        {
+          x: this.basePetX - 74,
+          duration: 850,
+          ease: 'Sine.easeInOut',
+          onStart: () => this.petSprite.setFlipX(true),
+          onUpdate: () => {
+            this.petShadow.x = this.petSprite.x;
+          },
+          onComplete: () => this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 106, 2)
+        },
+        {
+          x: this.basePetX,
+          duration: 550,
+          ease: 'Sine.easeInOut',
+          onStart: () => this.petSprite.setFlipX(false),
+          onUpdate: () => {
+            this.petShadow.x = this.petSprite.x;
+          }
+        }
+      ],
+      onComplete: () => {
+        trailTimer?.remove();
+        ball.destroy();
+        this.spawnHeartBurst(this.basePetX, this.basePetY - 112, hasGoldenBall ? 6 : 3);
+        this.isPlayingAction = false;
+        this.applyMoodAnimation(this.currentMood, false);
+        this.scheduleNextWander(2500);
+      }
+    });
+  }
+
+  /** 4. 💉 治療：針筒靠近，寵物發抖後恢復 + 治癒音效 */
+  private playHealEffect(): void {
+    this.isPlayingAction = true;
+    this.stopAllPetTweens();
+    this.petSprite.anims.stop();
+    this.petSprite.setFlipX(false);
+    this.petSprite.setPosition(this.basePetX, this.basePetY);
+    this.petShadow.setPosition(this.basePetX, this.basePetY - 5);
+    this.petSprite.setFrame(7);
+
+    const syringe = this.add
+      .sprite(GAME_WIDTH - 40, this.basePetY - 82, 'items', 4)
+      .setScale(0.2)
+      .setDepth(35);
+
+    this.tweens.add({
+      targets: syringe,
+      x: this.basePetX + 58,
+      y: this.basePetY - 44,
+      duration: 650,
+      ease: 'Quad.easeOut',
+      onComplete: () => {
+        this.soundManager?.playHeal();
+        this.tweens.add({
+          targets: this.petSprite,
+          x: this.basePetX + 5,
+          duration: 55,
+          yoyo: true,
+          repeat: 8,
+          onComplete: () => {
+            this.petSprite.x = this.basePetX;
+            this.petSprite.setFrame(1);
+            this.spawnHeartBurst(this.basePetX, this.basePetY - 110, 4);
+
+            this.tweens.add({
+              targets: syringe,
+              x: GAME_WIDTH + 30,
+              alpha: 0,
+              duration: 350,
+              onComplete: () => {
+                syringe.destroy();
+                this.isPlayingAction = false;
+                this.applyMoodAnimation(this.currentMood, false);
+                this.scheduleNextWander(2500);
+              }
+            });
+          }
+        });
+      }
+    });
+  }
+
+  /** 5. 🎂 豪華寵物蛋糕：滿屏愛心星星粒子慶祝特效 */
+  private playCakeCelebrationEffect(): void {
+    this.isPlayingAction = true;
+    this.stopAllPetTweens();
+    this.petSprite.anims.stop();
+    this.petSprite.setPosition(this.basePetX, this.basePetY);
+    this.petShadow.setPosition(this.basePetX, this.basePetY - 5);
+    this.petSprite.setFrame(3);
+    this.soundManager?.playFeed();
+
+    this.tweens.add({
+      targets: this.petSprite,
+      y: this.basePetY - 12,
+      duration: 210,
+      yoyo: true,
+      repeat: 4,
+      ease: 'Sine.easeInOut'
+    });
+
+    for (let wave = 0; wave < 3; wave++) {
+      this.time.delayedCall(wave * 420, () => {
+        if (!this.scene.isActive()) return;
+        if (wave > 0) this.soundManager?.playHappy();
+        for (let i = 0; i < 8; i++) {
+          const sx = 24 + Math.random() * (GAME_WIDTH - 48);
+          const sy = 90 + Math.random() * 260;
+          const fx = this.add
+            .sprite(sx, sy, 'items', 5)
+            .setScale(0.08 + Math.random() * 0.07)
+            .setDepth(42);
+          this.tweens.add({
+            targets: fx,
+            y: sy - 70 - Math.random() * 40,
+            alpha: 0,
+            scale: fx.scale * 1.35,
+            duration: 900 + Math.random() * 450,
+            ease: 'Cubic.easeOut',
+            onComplete: () => fx.destroy()
+          });
+        }
+      });
+    }
+
+    this.time.delayedCall(2400, () => {
+      this.isPlayingAction = false;
+      this.applyMoodAnimation(this.currentMood, false);
+      this.scheduleNextWander(2500);
+      this.schedulePostFeedPoop();
+    });
+  }
+
+  // ==================== 粒子特效輔助 ====================
+
+  private spawnHeartBurst(originX: number, originY: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const offsetX = (Math.random() - 0.5) * 76;
+      const offsetY = (Math.random() - 0.5) * 20;
+      const fx = this.add
+        .sprite(originX + offsetX, originY + offsetY, 'items', 5)
+        .setScale(0.08 + Math.random() * 0.05)
+        .setDepth(50);
+
+      this.tweens.add({
+        targets: fx,
+        y: fx.y - 46 - Math.random() * 24,
+        alpha: 0,
+        scale: fx.scale * 1.25,
+        duration: 750 + Math.random() * 350,
+        ease: 'Cubic.easeOut',
+        onComplete: () => fx.destroy()
+      });
+    }
+  }
+
+  private spawnBubbleSparkles(originX: number, originY: number): void {
+    for (let i = 0; i < 5; i++) {
+      const bx = originX + (Math.random() - 0.5) * 74;
+      const by = originY + (Math.random() - 0.5) * 36;
+      const radius = 4 + Math.random() * 5;
+      const bubble = this.add
+        .circle(bx, by, radius, 0xd8f3ff, 0.88)
+        .setStrokeStyle(2, 0xffffff)
+        .setDepth(49);
+
+      this.tweens.add({
+        targets: bubble,
+        y: by - 38 - Math.random() * 22,
+        alpha: 0,
+        scale: 1.3,
+        duration: 580 + Math.random() * 240,
+        ease: 'Sine.easeOut',
+        onComplete: () => bubble.destroy()
+      });
+    }
+  }
+}

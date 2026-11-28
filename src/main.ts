@@ -1,0 +1,87 @@
+import './style.css';
+import Phaser from 'phaser';
+import { registerSW } from 'virtual:pwa-register';
+import { PetManager } from './core/PetManager';
+import { createGameConfig } from './game/config';
+import { SoundManager } from './managers/SoundManager';
+import { UIController } from './ui/UIController';
+
+/** 註冊 PWA Service Worker，偵測新版本時顯示底部可點擊更新提示條 */
+const updateSW = registerSW({
+  immediate: true,
+  onNeedRefresh() {
+    const banner = document.getElementById('pwa-update-banner');
+    if (banner) {
+      banner.classList.remove('hidden');
+    }
+  },
+  onOfflineReady() {
+    console.info('[PWA] 遊戲資源已快取完成，支援完全離線遊玩！');
+  }
+});
+
+async function bootstrap(): Promise<void> {
+  const container = document.getElementById('game-container');
+  if (!container) {
+    throw new Error('找不到 #game-container 元素');
+  }
+
+  // 綁定 PWA 新版本更新提示條點擊事件
+  const updateBanner = document.getElementById('pwa-update-banner');
+  updateBanner?.addEventListener('click', () => {
+    void updateSW(true);
+  });
+
+  // 1. 初始化寵物管理器並讀取 IndexedDB 存檔、結算離線時間（含離線不死掉保底）
+  const petManager = new PetManager();
+  const offlineSummary = await petManager.init();
+
+  // 2. 初始化 8-bit Web Audio 音效系統並綁定 iOS 首次觸控自動解鎖
+  const soundManager = new SoundManager(petManager.getState().isMuted);
+  soundManager.bindAutoUnlock();
+
+  // 3. 建立 Phaser 遊戲實例（pixelArt: true, roundPixels: true）
+  const game = new Phaser.Game(createGameConfig(container));
+
+  // 4. 建立 UI 控制器
+  const ui = new UIController(petManager, soundManager, game);
+
+  // 5. 透過 registry 分享管理器、Toast 與飄字回呼給各 Phaser 場景
+  game.registry.set('petManager', petManager);
+  game.registry.set('soundManager', soundManager);
+  game.registry.set('onToast', (msg: string) => ui.showToast(msg));
+  game.registry.set(
+    'onFloatingText',
+    (text: string, tone: 'good' | 'coin' | 'warn' = 'good', rx = 0.5, ry = 0.55) => {
+      ui.spawnFloatingText(text, tone, rx, ry);
+    }
+  );
+
+  // 6. 若有明顯的離線經過時間，顯示歡迎回來摘要
+  if (offlineSummary) {
+    const poopMsg =
+      offlineSummary.newPoops > 0 ? `，地板多了 ${offlineSummary.newPoops} 坨大便！` : '！';
+    ui.showToast(`歡迎回來！過了 ${offlineSummary.elapsedMinutes} 分鐘${poopMsg}`);
+  }
+
+  // 7. 手機 PWA 切換背景／前台時自動存檔、補算離線時間並同步現實日夜背景
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState === 'hidden') {
+      await petManager.save();
+    } else if (document.visibilityState === 'visible') {
+      game.events.emit('refresh-daynight');
+      const summary = await petManager.syncFromBackground();
+      if (summary && (summary.elapsedMinutes >= 10 || summary.newPoops > 0)) {
+        const poopMsg =
+          summary.newPoops > 0 ? `，地板多了 ${summary.newPoops} 坨大便！` : '！';
+        ui.showToast(`回來囉！經過了 ${summary.elapsedMinutes} 分鐘${poopMsg}`);
+      }
+    }
+  });
+
+  window.addEventListener('pagehide', () => {
+    void petManager.save();
+  });
+}
+
+void bootstrap();

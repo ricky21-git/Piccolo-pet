@@ -1,0 +1,130 @@
+import Phaser from 'phaser';
+import { GAME_HEIGHT, GAME_WIDTH } from '../config';
+import { registerTransparentSpriteSheet } from '../../utils/SpriteProcessor';
+
+/**
+ * 預載場景：
+ * 1. 載入 pet_sheet.png 與 items_sheet.png
+ * 2. 透過離屏 Canvas 自動將純白背景 (RGB > 240) 去背並裁切為 Sprite Sheet
+ * 3. 建立寵物各狀態動畫，完成後切換至 RoomScene
+ */
+export class PreloadScene extends Phaser.Scene {
+  constructor() {
+    super({ key: 'PreloadScene' });
+  }
+
+  preload(): void {
+    const cx = GAME_WIDTH / 2;
+    const cy = GAME_HEIGHT / 2;
+
+    // 簡易復古像素載入條
+    const barBg = this.add.rectangle(cx, cy, 220, 22, 0x2c304b).setStrokeStyle(3, 0xf8e7b5);
+    const barFill = this.add.rectangle(cx - 104, cy, 0, 14, 0x7bd88f).setOrigin(0, 0.5);
+    const loadingText = this.add
+      .text(cx, cy - 28, 'LOADING PET...', {
+        fontFamily: '"Courier New", monospace',
+        fontSize: '14px',
+        color: '#f8e7b5',
+        fontStyle: 'bold'
+      })
+      .setOrigin(0.5);
+
+    this.load.on('progress', (value: number) => {
+      barFill.width = 208 * value;
+    });
+
+    this.load.on('complete', () => {
+      barBg.destroy();
+      barFill.destroy();
+      loadingText.destroy();
+    });
+
+    // 載入原始白底素材圖
+    this.load.image('pet_raw', 'assets/pet_sheet.png');
+    this.load.image('pet_extra_raw', 'assets/pet_extra_sheet.png');
+    this.load.image('items_raw', 'assets/items_sheet.png');
+    this.load.image('beds_raw', 'assets/beds_sheet.png');
+  }
+
+  create(): void {
+    // 1. 自動去背並依空白線精準裁切寵物動作表 (2 欄 x 4 列，腳底對齊)
+    registerTransparentSpriteSheet(this, {
+      sourceKey: 'pet_raw',
+      targetKey: 'pet',
+      cols: 2,
+      rows: 4,
+      whiteThreshold: 225,
+      verticalAlign: 'bottom'
+    });
+
+    // 1.5 自動去背並裁切擴充動作表 (2 欄 x 2 列：握手 / 翻肚肚 / 背影 / 墨鏡)
+    registerTransparentSpriteSheet(this, {
+      sourceKey: 'pet_extra_raw',
+      targetKey: 'pet_extra',
+      cols: 2,
+      rows: 2,
+      whiteThreshold: 240,
+      verticalAlign: 'bottom'
+    });
+
+    // 2. 自動去背並依空白線精準裁切互動道具表 (2 欄 x 3 列，置中對齊)
+    registerTransparentSpriteSheet(this, {
+      sourceKey: 'items_raw',
+      targetKey: 'items',
+      cols: 2,
+      rows: 3,
+      whiteThreshold: 225,
+      verticalAlign: 'center'
+    });
+
+    // 3. 自動去背並依空白線精準裁切 4 款 16-bit 像素小窩表 (2 欄 x 2 列，底部對齊)
+    registerTransparentSpriteSheet(this, {
+      sourceKey: 'beds_raw',
+      targetKey: 'beds',
+      cols: 2,
+      rows: 2,
+      whiteThreshold: 225,
+      verticalAlign: 'bottom'
+    });
+
+    // 3. 建立寵物動畫
+    this.createPetAnimations();
+
+    // 4. 進入寵物房間主場景
+    this.scene.start('RoomScene');
+  }
+
+  private createPetAnimations(): void {
+    // 正常待機：Frame 0 (閉嘴), Frame 1 (吐舌開心)
+    this.anims.create({
+      key: 'pet-idle',
+      frames: this.anims.generateFrameNumbers('pet', { frames: [0, 1] }),
+      frameRate: 2.2,
+      repeat: -1
+    });
+
+    // 睡覺：Frame 4 (閉眼), Frame 5 (冒 Zzz)
+    this.anims.create({
+      key: 'pet-sleep',
+      frames: this.anims.generateFrameNumbers('pet', { frames: [4, 5] }),
+      frameRate: 1.4,
+      repeat: -1
+    });
+
+    // 委屈 / 肚子餓：Frame 6
+    this.anims.create({
+      key: 'pet-sad',
+      frames: [{ key: 'pet', frame: 6 }],
+      frameRate: 1,
+      repeat: -1
+    });
+
+    // 生病 / 虛弱：Frame 7
+    this.anims.create({
+      key: 'pet-sick',
+      frames: [{ key: 'pet', frame: 7 }],
+      frameRate: 1,
+      repeat: -1
+    });
+  }
+}

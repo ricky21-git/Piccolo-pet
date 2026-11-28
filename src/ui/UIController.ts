@@ -1,0 +1,991 @@
+import type Phaser from 'phaser';
+import {
+  BED_PRICES,
+  ROBOT_MAX_CHARGES,
+  ROBOT_RECHARGE_COST,
+  SHOP_PRICES,
+  type PetManager
+} from '../core/PetManager';
+import type { SoundManager } from '../managers/SoundManager';
+import type {
+  BedType,
+  ConsumableItemId,
+  DailyTaskKey,
+  MiniGameSummary,
+  OutdoorSummary,
+  PetActionType,
+  PetMoodState,
+  PetState,
+  ShopCategory,
+  ShopItemId,
+  SkillId
+} from '../types/pet';
+import type { OutdoorEventPayload } from '../scenes/OutdoorScene';
+
+const INSTALL_BANNER_DISMISSED_KEY = 'pixel_pet_install_banner_dismissed';
+
+const CONSUMABLE_IDS: ConsumableItemId[] = [
+  'dentalBone',
+  'steak',
+  'cake',
+  'bathBomb',
+  'energyDrink',
+  'medicine'
+];
+
+/**
+ * 負責管理頂部狀態數值條、金幣、陪伴天數、靜音按鈕、
+ * 底部互動按鈕（日常 5 鍵 + 賺金幣 + 商店）、三分類雜貨店彈窗、
+ * 小遊戲高解析度 HUD / 結算視窗與 PWA 加入主畫面引導條
+ */
+export class UIController {
+  private petManager: PetManager;
+  private soundManager: SoundManager;
+  private game: Phaser.Game;
+  private toastTimerId: number | null = null;
+  private lastActionTime = 0;
+
+  // DOM 元素快取
+  private valHunger = document.getElementById('val-hunger')!;
+  private valHappiness = document.getElementById('val-happiness')!;
+  private valHygiene = document.getElementById('val-hygiene')!;
+  private valHealth = document.getElementById('val-health')!;
+
+  private barHunger = document.getElementById('bar-hunger')!;
+  private barHappiness = document.getElementById('bar-happiness')!;
+  private barHygiene = document.getElementById('bar-hygiene')!;
+  private barHealth = document.getElementById('bar-health')!;
+
+  private companionDaysEl = document.getElementById('companion-days')!;
+  private tasksBtn = document.getElementById('btn-tasks')!;
+  private taskDotEl = document.getElementById('task-dot')!;
+  private coinBadge = document.getElementById('coin-badge')!;
+  private sunglassesBtn = document.getElementById('btn-sunglasses')!;
+  private muteBtn = document.getElementById('btn-mute')!;
+  private settingsBtn = document.getElementById('btn-settings')!;
+  private floatingLayer = document.getElementById('floating-text-layer')!;
+
+  // 今日任務與設定備份彈窗 DOM
+  private tasksModal = document.getElementById('tasks-modal')!;
+  private tasksBackdrop = document.getElementById('tasks-backdrop')!;
+  private tasksCloseBtn = document.getElementById('btn-tasks-close')!;
+  private settingsModal = document.getElementById('settings-modal')!;
+  private settingsBackdrop = document.getElementById('settings-backdrop')!;
+  private settingsCloseBtn = document.getElementById('btn-settings-close')!;
+  private saveCodeInput = document.getElementById('save-code-input') as HTMLTextAreaElement;
+  private exportSaveBtn = document.getElementById('btn-export-save')!;
+  private importSaveBtn = document.getElementById('btn-import-save')!;
+  private moodBadge = document.getElementById('mood-badge')!;
+  private poopBadge = document.getElementById('poop-badge')!;
+  private toastBubble = document.getElementById('toast-bubble')!;
+  private controlsDock = document.getElementById('controls-dock')!;
+  private sleepBtn = document.getElementById('btn-sleep')!;
+  private sleepIcon = document.getElementById('sleep-icon') as HTMLImageElement;
+  private sleepLabel = document.getElementById('sleep-label')!;
+
+  // 小遊戲、散步、訓練與四分類商店相關 DOM
+  private miniGameBtn = document.getElementById('btn-minigame')!;
+  private outdoorBtn = document.getElementById('btn-outdoor')!;
+  private trainingBtn = document.getElementById('btn-training')!;
+  private shopBtn = document.getElementById('btn-shop')!;
+  private trainingModal = document.getElementById('training-modal')!;
+  private trainingBackdrop = document.getElementById('training-backdrop')!;
+  private trainingCloseBtn = document.getElementById('btn-training-close')!;
+  private nightBadgeStatusEl = document.getElementById('night-badge-status')!;
+  private enableShakeBtn = document.getElementById('btn-enable-shake')!;
+  private comfortHudEl = document.getElementById('comfort-hud')!;
+  private comfortHudLabelEl = document.getElementById('comfort-hud-label')!;
+  private comfortHudFillEl = document.getElementById('comfort-hud-fill')!;
+  private nightWhisperEl = document.getElementById('night-whisper')!;
+  private shakeListenerBound = false;
+  private lastShakeTriggerAt = 0;
+  private shopModal = document.getElementById('shop-modal')!;
+  private shopBackdrop = document.getElementById('shop-backdrop')!;
+  private shopCloseBtn = document.getElementById('btn-shop-close')!;
+  private shopCoinsEl = document.getElementById('shop-coins')!;
+  private shopBuffStatusEl = document.getElementById('shop-buff-status')!;
+
+  private goldenCardEl = document.getElementById('shop-card-goldenBall')!;
+  private goldenIconEl = document.getElementById('icon-goldenBall')!;
+  private goldenReqBox = document.getElementById('golden-req-box')!;
+  private robotDescEl = document.getElementById('desc-robotVacuum')!;
+
+  // 小遊戲高解析度 DOM HUD 與結算視窗
+  private miniGameHud = document.getElementById('minigame-hud')!;
+  private mgTimerEl = document.getElementById('mg-timer')!;
+  private mgScoreEl = document.getElementById('mg-score')!;
+  private mgHintEl = document.getElementById('mg-hint')!;
+  private miniGameResult = document.getElementById('minigame-result')!;
+  private mgFinalScoreEl = document.getElementById('mg-final-score')!;
+  private mgFinalCoinsEl = document.getElementById('mg-final-coins')!;
+  private mgReplayBtn = document.getElementById('btn-mg-replay')!;
+  private mgExitBtn = document.getElementById('btn-mg-exit')!;
+  private mgHintTimerId: number | null = null;
+
+  // 房間撒嬌氣泡與洗澡進度條（原生高解析度 DOM）
+  private attentionBubbleEl = document.getElementById('attention-bubble')!;
+  private bathHudEl = document.getElementById('bath-hud')!;
+  private bathHudLabelEl = document.getElementById('bath-hud-label')!;
+  private bathHudFillEl = document.getElementById('bath-hud-fill')!;
+
+  // 戶外散步高解析度 HUD / 事件卡 / 結算卡
+  private outdoorHudEl = document.getElementById('outdoor-hud')!;
+  private odTimerEl = document.getElementById('od-timer')!;
+  private outdoorEventEl = document.getElementById('outdoor-event')!;
+  private odEventTitleEl = document.getElementById('od-event-title')!;
+  private odEventDescEl = document.getElementById('od-event-desc')!;
+  private odActionBtn = document.getElementById('btn-od-action')!;
+  private outdoorResultEl = document.getElementById('outdoor-result')!;
+  private odResultStatsEl = document.getElementById('od-result-stats')!;
+  private odHomeBtn = document.getElementById('btn-od-home')!;
+
+  constructor(petManager: PetManager, soundManager: SoundManager, game: Phaser.Game) {
+    this.petManager = petManager;
+    this.soundManager = soundManager;
+    this.game = game;
+
+    this.bindActionButtons();
+    this.bindMuteButton();
+    this.bindMiniGameAndShop();
+    this.bindMiniGameOverlay();
+    this.bindRoomHudOverlays();
+    this.bindOutdoorOverlay();
+    this.bindTrainingAndShake();
+    this.bindDailyTasksAndSettings();
+    this.setupInstallBanner();
+
+    this.petManager.subscribe((state, mood) => {
+      this.renderState(state, mood);
+    });
+  }
+
+  /** 綁定戶外散步按鈕、事件互動卡與結算回家的原生 DOM 介面 */
+  private bindOutdoorOverlay(): void {
+    const startOutdoor = () => {
+      const check = this.petManager.canGoOutdoor();
+      if (!check.success) {
+        this.soundManager.playAlert();
+        this.showToast(check.message);
+        return;
+      }
+      this.showToast(check.message);
+      this.game.events.emit('start-outdoor');
+    };
+
+    this.outdoorBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      startOutdoor();
+    });
+
+    // 點擊頭頂「想出門散步」情緒氣泡也可直接出發
+    this.game.events.on('request-outdoor', startOutdoor);
+
+    this.game.events.on('outdoor-state', (inOutdoor: boolean) => {
+      this.controlsDock.classList.toggle('hidden', inOutdoor);
+      this.outdoorHudEl.classList.toggle('hidden', !inOutdoor);
+      this.outdoorEventEl.classList.add('hidden');
+      this.outdoorResultEl.classList.add('hidden');
+      if (inOutdoor) {
+        this.closeShop();
+        this.trainingModal.classList.add('hidden');
+      }
+    });
+
+    this.game.events.on('outdoor-hud-update', ({ timeLeft }: { timeLeft: number }) => {
+      this.odTimerEl.textContent = `⏱ ${timeLeft}s`;
+    });
+
+    this.game.events.on('outdoor-event-show', (payload: OutdoorEventPayload) => {
+      this.odEventTitleEl.textContent = payload.title;
+      this.odEventDescEl.textContent = payload.desc;
+      this.odActionBtn.textContent = payload.actionLabel;
+      this.outdoorEventEl.classList.remove('hidden');
+    });
+
+    this.game.events.on('outdoor-event-resolved', (toastMsg: string) => {
+      this.outdoorEventEl.classList.add('hidden');
+      this.showToast(toastMsg);
+    });
+
+    this.odActionBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      this.game.events.emit('outdoor-event-action');
+    });
+
+    this.game.events.on('outdoor-result', (summary: OutdoorSummary) => {
+      this.outdoorEventEl.classList.add('hidden');
+      const rows: string[] = [];
+      rows.push(
+        `<div class="mg-stat-row"><span>撿到金幣</span><strong class="mg-val-coin">+${summary.coins} 🪙</strong></div>`
+      );
+      if (summary.dentalBones > 0) {
+        rows.push(
+          `<div class="mg-stat-row"><span>額外戰利品</span><strong class="mg-val-score">🦴 潔牙骨 ×${summary.dentalBones}</strong></div>`
+        );
+      }
+      const statParts = [`心情 +${summary.happinessDelta}`];
+      if (summary.healthDelta !== 0) statParts.push(`健康 ${summary.healthDelta > 0 ? '+' : ''}${summary.healthDelta}`);
+      if (summary.hygieneDelta !== 0) statParts.push(`清潔 ${summary.hygieneDelta > 0 ? '+' : ''}${summary.hygieneDelta}`);
+      statParts.push('飽食 -5');
+      rows.push(`<div class="mg-stat-sub">${statParts.join('　・　')}</div>`);
+
+      this.odResultStatsEl.innerHTML = rows.join('');
+      this.outdoorResultEl.classList.remove('hidden');
+    });
+
+    this.odHomeBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      this.outdoorResultEl.classList.add('hidden');
+      this.game.events.emit('outdoor-return-home');
+    });
+  }
+
+  /** 綁定房間內高解析度 DOM 覆蓋層（撒嬌氣泡與搓泡泡洗澡進度條） */
+  private bindRoomHudOverlays(): void {
+    this.game.events.on('attention-bubble', (visible: boolean) => {
+      this.attentionBubbleEl.classList.toggle('hidden', !visible);
+    });
+
+    this.game.events.on(
+      'bath-hud',
+      ({ active, progress }: { active: boolean; progress: number }) => {
+        this.bathHudEl.classList.toggle('hidden', !active);
+        const pct = Math.max(0, Math.min(100, Math.round(progress)));
+        this.bathHudLabelEl.textContent = `🫧 左右滑動搓泡泡 ${pct}%`;
+        this.bathHudFillEl.style.width = `${pct}%`;
+      }
+    );
+
+    this.game.events.on(
+      'comfort-hud',
+      ({ active, progress }: { active: boolean; progress: number }) => {
+        this.comfortHudEl.classList.toggle('hidden', !active);
+        const pct = Math.max(0, Math.min(100, Math.round(progress)));
+        this.comfortHudLabelEl.textContent = `💗 持續按住溫柔安撫 ${pct}%`;
+        this.comfortHudFillEl.style.width = `${pct}%`;
+      }
+    );
+
+    this.game.events.on('night-whisper', (visible: boolean) => {
+      this.nightWhisperEl.classList.toggle('hidden', !visible);
+    });
+  }
+
+  /** 綁定「🎓 訓練選單」與手機搖一搖（devicemotion）感測器 */
+  private bindTrainingAndShake(): void {
+    this.trainingBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      this.trainingModal.classList.remove('hidden');
+    });
+
+    const closeTraining = () => {
+      this.soundManager.playClick();
+      this.trainingModal.classList.add('hidden');
+    };
+    this.trainingCloseBtn.addEventListener('click', closeTraining);
+    this.trainingBackdrop.addEventListener('click', closeTraining);
+
+    // 3 項才藝訓練按鈕
+    const trainBtns = document.querySelectorAll<HTMLButtonElement>('[data-train]');
+    trainBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const skillId = btn.dataset.train as SkillId;
+        const result = this.petManager.trainSkill(skillId);
+        this.showToast(result.message);
+        if (result.success) {
+          this.soundManager.playClean();
+          this.trainingModal.classList.add('hidden');
+          this.game.events.emit('train-skill', skillId);
+        } else {
+          this.soundManager.playAlert();
+        }
+      });
+    });
+
+    // 手機搖一搖權限按鈕（支援 iOS 13+ DeviceMotionEvent.requestPermission）
+    this.enableShakeBtn.addEventListener('click', async () => {
+      this.soundManager.playClick();
+      const dmEvent = window.DeviceMotionEvent as unknown as {
+        requestPermission?: () => Promise<'granted' | 'denied'>;
+      };
+      if (dmEvent && typeof dmEvent.requestPermission === 'function') {
+        try {
+          const perm = await dmEvent.requestPermission();
+          if (perm === 'granted') {
+            this.attachDeviceMotionListener();
+            this.showToast('📱 已啟用手機搖一搖！快搖晃手機幫狗狗甩毛吧');
+          } else {
+            this.showToast('未授權搖晃感測器，可改用「雙擊背景」觸發甩毛喔！');
+          }
+        } catch {
+          this.showToast('此裝置不支援搖晃感測，可雙擊房間空白處甩毛！');
+        }
+      } else {
+        this.attachDeviceMotionListener();
+        this.showToast('📱 已啟用搖一搖偵測（電腦也可雙擊房間空白處）！');
+      }
+    });
+
+    // Android 與免權限瀏覽器直接預設綁定 devicemotion
+    const dmEvent = window.DeviceMotionEvent as unknown as {
+      requestPermission?: () => Promise<string>;
+    };
+    if (typeof window !== 'undefined' && 'DeviceMotionEvent' in window && !dmEvent?.requestPermission) {
+      this.attachDeviceMotionListener();
+    }
+  }
+
+  private attachDeviceMotionListener(): void {
+    if (this.shakeListenerBound) return;
+    this.shakeListenerBound = true;
+    this.enableShakeBtn.textContent = '📱 搖一搖已啟用';
+
+    window.addEventListener('devicemotion', (ev) => {
+      const acc = ev.accelerationIncludingGravity;
+      if (!acc) return;
+      const magnitude = Math.hypot(acc.x ?? 0, acc.y ?? 0, acc.z ?? 0);
+      // 超過重力加速度明顯晃動門檻且間隔 > 1.8 秒才觸發
+      if (magnitude > 23) {
+        const now = Date.now();
+        if (now - this.lastShakeTriggerAt > 1800) {
+          this.lastShakeTriggerAt = now;
+          this.game.events.emit('shake-pet');
+        }
+      }
+    });
+  }
+
+  /** 綁定小遊戲原生高解析度 HUD 與結算視窗事件 */
+  private bindMiniGameOverlay(): void {
+    this.game.events.on('minigame-state', (inMiniGame: boolean) => {
+      this.controlsDock.classList.toggle('hidden', inMiniGame);
+      this.miniGameHud.classList.toggle('hidden', !inMiniGame);
+      this.miniGameResult.classList.add('hidden');
+
+      if (inMiniGame) {
+        this.closeShop();
+        this.trainingModal.classList.add('hidden');
+        this.mgHintEl.classList.remove('is-faded');
+        if (this.mgHintTimerId !== null) window.clearTimeout(this.mgHintTimerId);
+        this.mgHintTimerId = window.setTimeout(() => {
+          this.mgHintEl.classList.add('is-faded');
+        }, 2800);
+      }
+    });
+
+    this.game.events.on(
+      'minigame-hud-update',
+      ({ timeLeft, score }: { timeLeft: number; score: number }) => {
+        this.mgTimerEl.textContent = `⏱ ${timeLeft}s`;
+        this.mgTimerEl.classList.toggle('is-urgent', timeLeft <= 5 && timeLeft > 0);
+        this.mgScoreEl.textContent = `⭐ ${score}`;
+      }
+    );
+
+    this.game.events.on('minigame-result', (summary: MiniGameSummary) => {
+      this.mgFinalScoreEl.textContent = `${summary.score} 分`;
+      this.mgFinalCoinsEl.textContent = `+${summary.earnedCoins} 🪙`;
+      this.miniGameResult.classList.remove('hidden');
+    });
+
+    this.mgReplayBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      this.miniGameResult.classList.add('hidden');
+      this.game.events.emit('minigame-replay');
+    });
+
+    this.mgExitBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      this.miniGameResult.classList.add('hidden');
+      this.game.events.emit('minigame-exit');
+    });
+  }
+
+  /** 綁定右上角靜音與酷炫墨鏡切換按鈕 */
+  private bindMuteButton(): void {
+    this.muteBtn.addEventListener('click', () => {
+      const muted = this.petManager.toggleMute();
+      this.soundManager.setMuted(muted);
+      if (!muted) {
+        this.soundManager.playClick();
+      }
+      this.showToast(muted ? '🔇 音效已靜音' : '🔊 8-bit 音效已開啟');
+    });
+
+    this.sunglassesBtn.addEventListener('click', () => {
+      const res = this.petManager.toggleSunglasses();
+      this.showToast(res.message);
+      if (res.success) {
+        this.soundManager.playClean();
+      } else {
+        this.soundManager.playAlert();
+      }
+    });
+  }
+
+  /** 綁定下方 5 顆日常照護像素按鈕 */
+  private bindActionButtons(): void {
+    const buttons = document.querySelectorAll<HTMLButtonElement>('.pixel-btn[data-action]');
+    buttons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const action = btn.dataset.action as PetActionType;
+        this.handleAction(action);
+      });
+    });
+  }
+
+  /** 綁定「🎮 賺金幣」、「🛒 商店」、3 分頁切換與購買/使用事件 */
+  private bindMiniGameAndShop(): void {
+    this.miniGameBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      const check = this.petManager.canPlayMiniGame();
+      if (!check.success) {
+        this.soundManager.playAlert();
+        this.showToast(check.message);
+        return;
+      }
+      this.showToast(check.message);
+      this.game.events.emit('start-minigame');
+    });
+
+    this.shopBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      this.openShop();
+    });
+
+    this.shopCloseBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      this.closeShop();
+    });
+
+    this.shopBackdrop.addEventListener('click', () => {
+      this.soundManager.playClick();
+      this.closeShop();
+    });
+
+    // 3 分頁標籤切換
+    const tabBtns = document.querySelectorAll<HTMLButtonElement>('.shop-tab[data-tab]');
+    tabBtns.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        this.soundManager.playClick();
+        const target = tab.dataset.tab as ShopCategory;
+        this.switchShopTab(target);
+      });
+    });
+
+    // 購買商品按鈕
+    const buyButtons = document.querySelectorAll<HTMLButtonElement>('.shop-buy-btn[data-buy]');
+    buyButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const itemId = btn.dataset.buy as ShopItemId;
+        const result = this.petManager.buyShopItem(itemId);
+        this.showToast(result.message);
+
+        if (result.success) {
+          this.soundManager.playClean();
+          if (result.triggerRoomAction) {
+            this.closeShop();
+            this.game.events.emit('pet-action', result.triggerRoomAction);
+          }
+        } else {
+          this.soundManager.playAlert();
+          if (result.lockedShake) {
+            this.triggerCardShake(itemId);
+          }
+        }
+      });
+    });
+
+    // 使用背包消耗品按鈕
+    const useButtons = document.querySelectorAll<HTMLButtonElement>('.shop-use-btn[data-use]');
+    useButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const itemId = btn.dataset.use as ConsumableItemId;
+        const result = this.petManager.useInventoryItem(itemId);
+        this.showToast(result.message);
+
+        if (result.success) {
+          this.soundManager.playClean();
+          if (result.triggerRoomAction) {
+            this.closeShop();
+            this.game.events.emit('pet-action', result.triggerRoomAction);
+          }
+        } else {
+          this.soundManager.playAlert();
+        }
+      });
+    });
+
+    // 小窩升級：購買或免費切換款式按鈕
+    const bedButtons = document.querySelectorAll<HTMLButtonElement>('.shop-buy-btn[data-bed]');
+    bedButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const bedType = btn.dataset.bed as BedType;
+        const result = this.petManager.buyOrEquipBed(bedType);
+        this.showToast(result.message);
+
+        if (result.success) {
+          if (result.isNewPurchase) {
+            this.soundManager.playClean();
+            this.closeShop();
+            this.game.events.emit('bed-upgraded');
+          } else {
+            this.soundManager.playClick();
+          }
+        } else {
+          this.soundManager.playAlert();
+        }
+      });
+    });
+  }
+
+  private switchShopTab(category: ShopCategory): void {
+    document.querySelectorAll<HTMLButtonElement>('.shop-tab[data-tab]').forEach((t) => {
+      t.classList.toggle('is-active', t.dataset.tab === category);
+    });
+    document.querySelectorAll<HTMLElement>('.shop-list[data-panel]').forEach((panel) => {
+      panel.classList.toggle('hidden', panel.dataset.panel !== category);
+    });
+  }
+
+  /** 觸發未解鎖傳奇玩具卡片的輕微震動提示 */
+  private triggerCardShake(itemId: ShopItemId): void {
+    const card = document.getElementById(`shop-card-${itemId}`);
+    if (!card) return;
+    card.classList.remove('is-shaking');
+    // 強制 reflow 讓重複點擊都能再次播放震動
+    void card.offsetWidth;
+    card.classList.add('is-shaking');
+  }
+
+  private openShop(): void {
+    this.shopModal.classList.remove('hidden');
+  }
+
+  private closeShop(): void {
+    this.shopModal.classList.add('hidden');
+  }
+
+  private handleAction(action: PetActionType): void {
+    const now = Date.now();
+    if (action !== 'sleep' && now - this.lastActionTime < 600) {
+      return;
+    }
+    this.lastActionTime = now;
+
+    this.soundManager.playClick();
+
+    let result;
+    switch (action) {
+      case 'feed':
+        result = this.petManager.feed();
+        break;
+      case 'clean':
+        result = this.petManager.canStartBath();
+        break;
+      case 'play':
+        result = this.petManager.play();
+        break;
+      case 'heal':
+        result = this.petManager.heal();
+        break;
+      case 'sleep':
+        result = this.petManager.toggleSleep();
+        break;
+      default:
+        return;
+    }
+
+    this.showToast(result.message);
+
+    if (result.success) {
+      this.game.events.emit('pet-action', action);
+      // 觸發即時向上飄字回饋
+      if (result.floatingTexts && result.floatingTexts.length > 0) {
+        result.floatingTexts.forEach((ft, i) => {
+          window.setTimeout(() => this.spawnFloatingText(ft.text, ft.tone, 0.5, 0.56 - i * 0.06), i * 130);
+        });
+      } else if (action === 'play') {
+        this.spawnFloatingText(this.petManager.hasGoldenBall() ? '心情 MAX!' : '+24 心情', 'good', 0.5, 0.54);
+      } else if (action === 'heal') {
+        this.spawnFloatingText('+45 健康', 'good', 0.5, 0.54);
+      }
+    } else if (
+      this.petManager.getMoodState() === 'sick' ||
+      this.petManager.getMoodState() === 'sad'
+    ) {
+      this.soundManager.playAlert();
+    }
+  }
+
+  /** 更新頂部狀態條、金幣、陪伴天數、靜音、大便徽章、開關燈與三分類商店狀態 */
+  private renderState(state: PetState, mood: PetMoodState): void {
+    this.updateBar(this.valHunger, this.barHunger, state.hunger);
+    this.updateBar(this.valHappiness, this.barHappiness, state.happiness);
+    this.updateBar(this.valHygiene, this.barHygiene, state.hygiene);
+    this.updateBar(this.valHealth, this.barHealth, state.health);
+
+    const days = this.petManager.getCompanionDays();
+    this.companionDaysEl.textContent = `陪伴第 ${days} 天`;
+    this.coinBadge.textContent = `🪙 ${state.coins}`;
+    this.shopCoinsEl.textContent = `🪙 ${state.coins}`;
+
+    this.muteBtn.textContent = state.isMuted ? '🔇' : '🔊';
+    this.muteBtn.classList.toggle('is-muted', state.isMuted);
+    this.soundManager.setMuted(state.isMuted);
+
+    // 酷炫墨鏡切換按鈕（解鎖任一傳奇玩具或陪伴滿 3 天顯示）
+    const shadesUnlocked = this.petManager.isSunglassesUnlocked();
+    this.sunglassesBtn.classList.toggle('hidden', !shadesUnlocked);
+    this.sunglassesBtn.classList.toggle('is-active', state.sunglassesMode);
+
+    this.moodBadge.className = `mood-badge mood-${mood}`;
+    const moodTextMap: Record<PetMoodState, string> = {
+      normal: '活力滿滿',
+      sleeping: '熟睡中 Zzz',
+      sad: '肚子餓 / 髒髒',
+      sick: '生病了！'
+    };
+    this.moodBadge.textContent = moodTextMap[mood];
+
+    if (state.poopCount > 0) {
+      this.poopBadge.textContent = String(state.poopCount);
+      this.poopBadge.classList.remove('hidden');
+    } else {
+      this.poopBadge.classList.add('hidden');
+    }
+
+    if (state.isSleeping) {
+      this.sleepIcon.src = './icons/btn_moon.png';
+      this.sleepIcon.alt = '開燈';
+      this.sleepLabel.textContent = '開燈';
+      this.sleepBtn.classList.add('is-active');
+    } else {
+      this.sleepIcon.src = './icons/btn_light.png';
+      this.sleepIcon.alt = '關燈';
+      this.sleepLabel.textContent = '關燈';
+      this.sleepBtn.classList.remove('is-active');
+    }
+
+    this.updateShopUI(state);
+    this.updateTrainingUI(state);
+    this.updateDailyTasksUI(state);
+  }
+
+  /** 綁定「📜 今日任務」與「⚙️ 設定與存檔備份」彈窗 */
+  private bindDailyTasksAndSettings(): void {
+    this.tasksBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      this.tasksModal.classList.remove('hidden');
+    });
+    const closeTasks = () => {
+      this.soundManager.playClick();
+      this.tasksModal.classList.add('hidden');
+    };
+    this.tasksCloseBtn.addEventListener('click', closeTasks);
+    this.tasksBackdrop.addEventListener('click', closeTasks);
+
+    document.querySelectorAll<HTMLButtonElement>('[data-claim-task]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.claimTask as DailyTaskKey;
+        const res = this.petManager.claimDailyTask(key);
+        this.showToast(res.message);
+        if (res.success) {
+          this.soundManager.playClean();
+          res.floatingTexts?.forEach((ft) => this.spawnFloatingText(ft.text, ft.tone, 0.5, 0.45));
+        } else {
+          this.soundManager.playAlert();
+        }
+      });
+    });
+
+    this.settingsBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      this.saveCodeInput.value = '';
+      this.settingsModal.classList.remove('hidden');
+    });
+    const closeSettings = () => {
+      this.soundManager.playClick();
+      this.settingsModal.classList.add('hidden');
+    };
+    this.settingsCloseBtn.addEventListener('click', closeSettings);
+    this.settingsBackdrop.addEventListener('click', closeSettings);
+
+    // 📤 匯出 Base64 存檔碼並自動複製到剪貼簿
+    this.exportSaveBtn.addEventListener('click', async () => {
+      this.soundManager.playClick();
+      const code = this.petManager.exportSaveCode();
+      this.saveCodeInput.value = code;
+      this.saveCodeInput.select();
+      try {
+        await navigator.clipboard.writeText(code);
+        this.soundManager.playClean();
+        this.showToast('📤 存檔碼已產生並自動複製到剪貼簿！');
+      } catch {
+        this.showToast('📤 存檔碼已產生！請長按文字框手動複製');
+      }
+    });
+
+    // 📥 驗證並匯入 Base64 存檔碼，成功後重新整理頁面
+    this.importSaveBtn.addEventListener('click', async () => {
+      this.soundManager.playClick();
+      const res = await this.petManager.importSaveCode(this.saveCodeInput.value);
+      this.showToast(res.message);
+      if (res.success) {
+        this.soundManager.playClean();
+        window.setTimeout(() => window.location.reload(), 700);
+      } else {
+        this.soundManager.playAlert();
+      }
+    });
+  }
+
+  private updateDailyTasksUI(state: PetState): void {
+    const t = state.dailyTasks;
+    const claimable = this.petManager.getClaimableDailyTaskCount();
+    this.taskDotEl.classList.toggle('hidden', claimable === 0);
+
+    const setRow = (
+      progId: string,
+      btnId: string,
+      current: number,
+      target: number,
+      claimed: boolean,
+      rewardText: string
+    ) => {
+      const progEl = document.getElementById(progId);
+      const btn = document.getElementById(btnId);
+      if (progEl) progEl.textContent = `進度：${Math.min(current, target)} / ${target}`;
+      if (!btn) return;
+      btn.classList.remove('is-owned', 'is-disabled');
+      if (claimed) {
+        btn.textContent = '已領取 ✓';
+        btn.classList.add('is-owned');
+      } else if (current >= target) {
+        btn.textContent = rewardText;
+      } else {
+        btn.textContent = rewardText;
+        btn.classList.add('is-disabled');
+      }
+    };
+
+    setRow('task-prog-feed', 'btn-claim-feed', t.feedCount, 1, t.claimedFeed, '領 15 🪙');
+    setRow('task-prog-pet', 'btn-claim-pet', t.petCount, 3, t.claimedPet, '領 15 🪙');
+    setRow('task-prog-walk', 'btn-claim-walk', t.walkCount, 1, t.claimedWalk, '領 15 🪙');
+
+    const allDone = t.feedCount >= 1 && t.petCount >= 3 && t.walkCount >= 1;
+    const allBtn = document.getElementById('btn-claim-all');
+    if (allBtn) {
+      allBtn.classList.remove('is-owned', 'is-disabled');
+      if (t.claimedAllBonus) {
+        allBtn.textContent = '已領取 ✓';
+        allBtn.classList.add('is-owned');
+      } else if (allDone) {
+        allBtn.textContent = '領 30 🪙';
+      } else {
+        allBtn.textContent = '全勤 30 🪙';
+        allBtn.classList.add('is-disabled');
+      }
+    }
+  }
+
+  /** 在寵物或互動位置上方產生向上的動態飄字（1 秒後淡出消失） */
+  spawnFloatingText(
+    text: string,
+    tone: 'good' | 'coin' | 'warn' = 'good',
+    rx = 0.5,
+    ry = 0.55
+  ): void {
+    const el = document.createElement('div');
+    el.className = `floating-text tone-${tone}`;
+    el.textContent = text;
+    el.style.left = `${Math.max(15, Math.min(85, rx * 100))}%`;
+    el.style.top = `${Math.max(18, Math.min(82, ry * 100))}%`;
+    this.floatingLayer.appendChild(el);
+    window.setTimeout(() => el.remove(), 1050);
+  }
+
+  private updateTrainingUI(state: PetState): void {
+    const skillIds: SkillId[] = ['shake', 'sit', 'spin', 'playDead'];
+    for (const id of skillIds) {
+      const pct = state.skills[id];
+      const pctEl = document.getElementById(`skill-pct-${id}`);
+      const barEl = document.getElementById(`skill-bar-${id}`);
+      if (pctEl) {
+        pctEl.textContent = pct >= 100 ? '★ 100% 已精通' : `${pct}%`;
+      }
+      if (barEl) {
+        barEl.style.width = `${pct}%`;
+      }
+    }
+
+    this.nightBadgeStatusEl.textContent = state.hasNightBadge
+      ? '🏅 熬夜陪伴獎章：已獲得 ✨'
+      : '🌙 熬夜獎章：00:30~05:00 撫摸獲得';
+  }
+
+  private updateShopUI(state: PetState): void {
+    // 1. 底部香氛防護剩餘時間提示
+    const buffLeftMin = Math.ceil((state.cleanBuffUntil - Date.now()) / 60000);
+    if (buffLeftMin > 0) {
+      this.shopBuffStatusEl.textContent = `🫧 香氛防護中（剩 ${buffLeftMin} 分）`;
+    } else {
+      this.shopBuffStatusEl.textContent = '小遊戲可賺取更多金幣';
+    }
+
+    // 2. 6 項消耗品按鈕與背包快速使用按鈕
+    for (const id of CONSUMABLE_IDS) {
+      const buyBtn = document.getElementById(`btn-buy-${id}`);
+      if (buyBtn) {
+        buyBtn.classList.toggle('is-disabled', state.coins < SHOP_PRICES[id]);
+      }
+
+      const useBtn = document.getElementById(`btn-use-${id}`);
+      const count = state.inventory[id];
+      if (useBtn) {
+        if (count > 0) {
+          useBtn.textContent = `使用背包 (×${count})`;
+          useBtn.classList.remove('hidden');
+        } else {
+          useBtn.classList.add('hidden');
+        }
+      }
+    }
+
+    // 3. 傳奇玩具：啾啾骨頭玩具
+    const squeakyBtn = document.getElementById('btn-buy-squeakyToy');
+    if (squeakyBtn) {
+      if (state.unlockedItems.squeakyToy) {
+        squeakyBtn.textContent = '✓ 已擁有';
+        squeakyBtn.classList.add('is-owned');
+        squeakyBtn.classList.remove('is-disabled');
+      } else {
+        squeakyBtn.textContent = `🪙 ${SHOP_PRICES.squeakyToy}`;
+        squeakyBtn.classList.remove('is-owned');
+        squeakyBtn.classList.toggle('is-disabled', state.coins < SHOP_PRICES.squeakyToy);
+      }
+    }
+
+    // 4. 傳奇玩具：自動掃地機器人（解鎖後可顯示電量與 10 金幣充電）
+    const robotBtn = document.getElementById('btn-buy-robotVacuum');
+    if (robotBtn) {
+      if (state.unlockedItems.robotVacuum) {
+        this.robotDescEl.textContent = `已上工！剩餘自動清理電量：${state.robotCharges}/${ROBOT_MAX_CHARGES} 次`;
+        if (state.robotCharges < ROBOT_MAX_CHARGES) {
+          robotBtn.textContent = `⚡ ${ROBOT_RECHARGE_COST}🪙`;
+          robotBtn.classList.remove('is-owned');
+          robotBtn.classList.toggle('is-disabled', state.coins < ROBOT_RECHARGE_COST);
+        } else {
+          robotBtn.textContent = '✓ 滿電中';
+          robotBtn.classList.add('is-owned');
+          robotBtn.classList.remove('is-disabled');
+        }
+      } else {
+        this.robotDescEl.textContent = '大便超 10 分鐘自動清理（每 3 次需 10🪙 充電）';
+        robotBtn.textContent = `🪙 ${SHOP_PRICES.robotVacuum}`;
+        robotBtn.classList.remove('is-owned');
+        robotBtn.classList.toggle('is-disabled', state.coins < SHOP_PRICES.robotVacuum);
+      }
+    }
+
+    // 5. 傳奇玩具：傳說彈力黃金球（3 項條件門檻進度條）
+    const goldenBtn = document.getElementById('btn-buy-goldenBall');
+    const gStatus = this.petManager.getGoldenBallStatus();
+    if (goldenBtn) {
+      if (gStatus.unlocked) {
+        this.goldenCardEl.classList.remove('is-locked');
+        this.goldenIconEl.textContent = '🎾';
+        this.goldenReqBox.innerHTML = '<span class="req-ok">✨ 已解鎖傳說級黃金球效果！</span>';
+        goldenBtn.textContent = '✓ 已擁有';
+        goldenBtn.classList.add('is-owned');
+        goldenBtn.classList.remove('is-disabled');
+      } else {
+        this.goldenCardEl.classList.toggle('is-locked', !gStatus.canBuy);
+        this.goldenIconEl.textContent = gStatus.canBuy ? '🎾' : '🔒';
+        goldenBtn.textContent = gStatus.canBuy
+          ? `🪙 ${gStatus.requiredCoins}`
+          : `🔒 ${gStatus.requiredCoins}`;
+        goldenBtn.classList.remove('is-owned');
+        goldenBtn.classList.toggle('is-disabled', !gStatus.canBuy);
+
+        const c1 = `<span class="${gStatus.hasCoins ? 'req-ok' : 'req-miss'}">${gStatus.hasCoins ? '✅' : '❌'} 需 ${gStatus.requiredCoins} 金幣 (目前 ${gStatus.coins})</span>`;
+        const c2 = `<span class="${gStatus.hasDays ? 'req-ok' : 'req-miss'}">${gStatus.hasDays ? '✅' : '❌'} 陪伴達 ${gStatus.requiredDays} 天 (目前第 ${gStatus.days} 天)</span>`;
+        const c3 = `<span class="${gStatus.hasMoodHealth ? 'req-ok' : 'req-miss'}">${gStatus.hasMoodHealth ? '✅' : '❌'} 心情與健康 ≥ ${gStatus.requiredStat} (${gStatus.happiness}/${gStatus.health})</span>`;
+        this.goldenReqBox.innerHTML = c1 + c2 + c3;
+      }
+    }
+
+    // 6. 小窩升級分頁：動態顯示「使用中 ✓」、「換上此款式」或「價格 🪙」
+    const beds: BedType[] = ['cardboard', 'cushion', 'woodhouse', 'castle'];
+    for (const bedType of beds) {
+      const btn = document.getElementById(`btn-bed-${bedType}`);
+      if (!btn) continue;
+
+      const isCurrent = state.currentBed === bedType;
+      const isUnlocked = state.unlockedBeds.includes(bedType);
+      const price = BED_PRICES[bedType];
+
+      btn.classList.remove('is-owned', 'is-equip', 'is-disabled');
+      if (isCurrent) {
+        btn.textContent = '使用中 ✓';
+        btn.classList.add('is-owned');
+      } else if (isUnlocked) {
+        btn.textContent = '換上此款式';
+        btn.classList.add('is-equip');
+      } else {
+        btn.textContent = `${price} 🪙 購買`;
+        if (state.coins < price) {
+          btn.classList.add('is-disabled');
+        }
+      }
+    }
+  }
+
+  private updateBar(valEl: HTMLElement, barEl: HTMLElement, value: number): void {
+    const safeVal = Math.max(0, Math.min(100, Math.round(value)));
+    valEl.textContent = String(safeVal);
+    barEl.style.width = `${safeVal}%`;
+    barEl.classList.toggle('bar-low', safeVal < 30);
+  }
+
+  /** 顯示浮動像素訊息氣泡 */
+  showToast(message: string): void {
+    this.toastBubble.textContent = message;
+    this.toastBubble.classList.remove('hidden');
+
+    if (this.toastTimerId !== null) {
+      window.clearTimeout(this.toastTimerId);
+    }
+    this.toastTimerId = window.setTimeout(() => {
+      this.toastBubble.classList.add('hidden');
+      this.toastTimerId = null;
+    }, 2600);
+  }
+
+  private setupInstallBanner(): void {
+    const banner = document.getElementById('install-banner');
+    const bannerText = document.getElementById('install-banner-text');
+    const closeBtn = document.getElementById('install-banner-close');
+    if (!banner || !bannerText || !closeBtn) return;
+
+    const isStandalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+
+    const alreadyDismissed = sessionStorage.getItem(INSTALL_BANNER_DISMISSED_KEY) === '1';
+
+    if (!isStandalone && !alreadyDismissed) {
+      const ua = window.navigator.userAgent;
+      const isIOS = /iPad|iPhone|iPod/i.test(ua);
+      bannerText.textContent = isIOS
+        ? '📲 點擊下方「分享 → 加入主畫面」，享全螢幕電子雞體驗！'
+        : '📲 點擊瀏覽器選單「加入主畫面 / 安裝應用程式」，可全螢幕離線遊玩！';
+      banner.classList.remove('hidden');
+    }
+
+    closeBtn.addEventListener('click', () => {
+      banner.classList.add('hidden');
+      sessionStorage.setItem(INSTALL_BANNER_DISMISSED_KEY, '1');
+    });
+  }
+}

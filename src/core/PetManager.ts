@@ -1,0 +1,1476 @@
+import type {
+  ActionResult,
+  BedType,
+  ConsumableItemId,
+  DailyTaskKey,
+  DailyTasksState,
+  GoldenBallRequirementStatus,
+  MiniGameSummary,
+  OfflineSummary,
+  OutdoorSummary,
+  PetInventory,
+  PetMoodState,
+  PetSkills,
+  PetState,
+  PoopPosition,
+  ShopItemId,
+  SkillId,
+  ThoughtType,
+  UnlockedItems
+} from '../types/pet';
+import { StorageService } from './StorageService';
+
+/** 每 10 分鐘結算一次數值變化 */
+const DECAY_INTERVAL_MS = 10 * 60 * 1000;
+/** 每 2 小時生成 1 坨大便 */
+const POOP_INTERVAL_MS = 2 * 60 * 60 * 1000;
+/** 畫面上最多同時存在 3 坨大便 */
+const MAX_POOP_COUNT = 3;
+/** 自動掃地機器人延遲清理門檻（大便出現超過 10 分鐘即清理） */
+const ROBOT_CLEAN_DELAY_MS = 10 * 60 * 1000;
+/** 自動掃地機器人每次充電費用與可用次數 */
+export const ROBOT_RECHARGE_COST = 10;
+export const ROBOT_MAX_CHARGES = 3;
+
+/** 商店商品價格表 */
+export const SHOP_PRICES: Record<ShopItemId, number> = {
+  dentalBone: 15,
+  steak: 45,
+  cake: 80,
+  bathBomb: 25,
+  energyDrink: 35,
+  medicine: 60,
+  squeakyToy: 100,
+  robotVacuum: 250,
+  goldenBall: 500
+};
+
+/** 小窩款式價格表 */
+export const BED_PRICES: Record<BedType, number> = {
+  cardboard: 0,
+  cushion: 120,
+  woodhouse: 280,
+  castle: 600
+};
+
+const VALID_BEDS: BedType[] = ['cardboard', 'cushion', 'woodhouse', 'castle'];
+
+type StateListener = (state: PetState, mood: PetMoodState) => void;
+
+/**
+ * 寵物核心數值、離線時間演算法、經濟與三分類商店管理器
+ */
+export class PetManager {
+  private state: PetState;
+  private storage: StorageService;
+  private listeners: Set<StateListener> = new Set();
+  private tickTimerId: number | null = null;
+
+  constructor(storage = new StorageService()) {
+    this.storage = storage;
+    this.state = this.createDefaultState();
+  }
+
+  /** 取得今日日期字串 (YYYY-MM-DD) */
+  private getTodayKey(now = new Date()): string {
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  }
+
+  /** 建立今日小目標初始狀態 */
+  private createDefaultDailyTasks(dateKey = this.getTodayKey()): DailyTasksState {
+    return {
+      date: dateKey,
+      feedCount: 0,
+      petCount: 0,
+      walkCount: 0,
+      claimedFeed: false,
+      claimedPet: false,
+      claimedWalk: false,
+      claimedAllBonus: false
+    };
+  }
+
+  /** 確保今日任務若已跨日則自動重置 */
+  private ensureDailyTasksCurrent(): void {
+    const today = this.getTodayKey();
+    if (!this.state.dailyTasks || this.state.dailyTasks.date !== today) {
+      this.state.dailyTasks = this.createDefaultDailyTasks(today);
+    }
+  }
+
+  /** 建立初始健康寵物狀態 */
+  private createDefaultState(): PetState {
+    const now = Date.now();
+    return {
+      hunger: 85,
+      happiness: 85,
+      hygiene: 90,
+      health: 100,
+      isSleeping: false,
+      poopCount: 0,
+      poops: [],
+      createdAt: now,
+      lastSaved: now,
+      isMuted: false,
+      coins: 50,
+      inventory: {
+        dentalBone: 0,
+        steak: 0,
+        cake: 0,
+        bathBomb: 0,
+        energyDrink: 0,
+        medicine: 0
+      },
+      unlockedItems: {
+        squeakyToy: false,
+        robotVacuum: false,
+        goldenBall: false
+      },
+      cleanBuffUntil: 0,
+      robotCharges: 0,
+      lastWalkAt: 0,
+      wokeUpAt: 0,
+      currentBed: 'cardboard',
+      unlockedBeds: ['cardboard'],
+      skills: {
+        sit: 0,
+        spin: 0,
+        playDead: 0,
+        shake: 0
+      },
+      isLonely: false,
+      hasNightBadge: false,
+      shakeRewardDate: '',
+      shakeRewardCount: 0,
+      sunglassesMode: false,
+      dailyTasks: this.createDefaultDailyTasks(),
+      decayRemainderMs: 0,
+      poopRemainderMs: 0
+    };
+  }
+
+  /** 數值夾在 0 ~ 100 之間 */
+  private clamp(val: number): number {
+    return Math.max(0, Math.min(100, Math.round(val)));
+  }
+
+  /** 離線／自然衰減專用保底（不死掉設計：最低只會降到 15，不會歸零死亡） */
+  private clampWithFloor(val: number, floor = 15): number {
+    return Math.max(floor, Math.min(100, Math.round(val)));
+  }
+
+  /** 隨機產生一個地板大便座標，盡量避開正中央寵物站立點 */
+  private createRandomPoop(createdAt = Date.now()): PoopPosition {
+    const leftSide = Math.random() < 0.5;
+    const rx = leftSide
+      ? 0.14 + Math.random() * 0.24
+      : 0.62 + Math.random() * 0.24;
+    const ry = 0.76 + Math.random() * 0.13;
+
+    return {
+      id: `poop_${createdAt}_${Math.random().toString(36).slice(2, 6)}`,
+      rx,
+      ry,
+      createdAt
+    };
+  }
+
+  /** 初始化：從 IndexedDB 載入存檔（含舊版自動遷移）並執行離線時間結算 */
+  async init(): Promise<OfflineSummary | null> {
+    const saved = await this.storage.load();
+    if (saved) {
+      const now = Date.now();
+      const raw = saved as Partial<PetState> & {
+        inventory?: Partial<PetInventory> & { goldenBall?: number };
+      };
+      const fallbackCreatedAt =
+        typeof raw.createdAt === 'number' && raw.createdAt > 0
+          ? raw.createdAt
+          : raw.lastSaved || now;
+
+      const rawInv = raw.inventory;
+      const safeInventory: PetInventory = {
+        dentalBone: typeof rawInv?.dentalBone === 'number' ? Math.max(0, rawInv.dentalBone) : 0,
+        steak: typeof rawInv?.steak === 'number' ? Math.max(0, rawInv.steak) : 0,
+        cake: typeof rawInv?.cake === 'number' ? Math.max(0, rawInv.cake) : 0,
+        bathBomb: typeof rawInv?.bathBomb === 'number' ? Math.max(0, rawInv.bathBomb) : 0,
+        energyDrink: typeof rawInv?.energyDrink === 'number' ? Math.max(0, rawInv.energyDrink) : 0,
+        medicine: typeof rawInv?.medicine === 'number' ? Math.max(0, rawInv.medicine) : 0
+      };
+
+      const rawUnlocked = raw.unlockedItems;
+      const migratedGolden =
+        Boolean(rawUnlocked?.goldenBall) ||
+        (typeof rawInv?.goldenBall === 'number' && rawInv.goldenBall > 0);
+      const safeUnlocked: UnlockedItems = {
+        squeakyToy: Boolean(rawUnlocked?.squeakyToy),
+        robotVacuum: Boolean(rawUnlocked?.robotVacuum),
+        goldenBall: migratedGolden
+      };
+
+      const safeCoins =
+        typeof raw.coins === 'number' ? Math.max(0, Math.floor(raw.coins)) : 50;
+
+      const safePoops: PoopPosition[] = Array.isArray(raw.poops)
+        ? raw.poops.slice(0, MAX_POOP_COUNT).map((p) => ({
+            ...p,
+            createdAt: typeof p.createdAt === 'number' ? p.createdAt : raw.lastSaved || now
+          }))
+        : [];
+
+      const rawUnlockedBeds = Array.isArray(raw.unlockedBeds)
+        ? raw.unlockedBeds.filter((b): b is BedType => VALID_BEDS.includes(b as BedType))
+        : [];
+      if (!rawUnlockedBeds.includes('cardboard')) {
+        rawUnlockedBeds.unshift('cardboard');
+      }
+      const safeCurrentBed: BedType =
+        typeof raw.currentBed === 'string' &&
+        rawUnlockedBeds.includes(raw.currentBed as BedType)
+          ? (raw.currentBed as BedType)
+          : 'cardboard';
+
+      const rawSkills = raw.skills as Partial<PetSkills> | undefined;
+      const safeSkills: PetSkills = {
+        sit: typeof rawSkills?.sit === 'number' ? Math.max(0, Math.min(100, rawSkills.sit)) : 0,
+        spin: typeof rawSkills?.spin === 'number' ? Math.max(0, Math.min(100, rawSkills.spin)) : 0,
+        playDead:
+          typeof rawSkills?.playDead === 'number'
+            ? Math.max(0, Math.min(100, rawSkills.playDead))
+            : 0,
+        shake:
+          typeof rawSkills?.shake === 'number' ? Math.max(0, Math.min(100, rawSkills.shake)) : 0
+      };
+
+      this.state = {
+        ...this.createDefaultState(),
+        ...saved,
+        createdAt: fallbackCreatedAt,
+        isMuted: Boolean(raw.isMuted),
+        coins: safeCoins,
+        inventory: safeInventory,
+        unlockedItems: safeUnlocked,
+        cleanBuffUntil: typeof raw.cleanBuffUntil === 'number' ? raw.cleanBuffUntil : 0,
+        robotCharges:
+          typeof raw.robotCharges === 'number'
+            ? Math.max(0, Math.min(ROBOT_MAX_CHARGES, raw.robotCharges))
+            : safeUnlocked.robotVacuum
+              ? ROBOT_MAX_CHARGES
+              : 0,
+        lastWalkAt: typeof raw.lastWalkAt === 'number' ? raw.lastWalkAt : 0,
+        wokeUpAt: typeof raw.wokeUpAt === 'number' ? raw.wokeUpAt : 0,
+        currentBed: safeCurrentBed,
+        unlockedBeds: rawUnlockedBeds,
+        skills: safeSkills,
+        isLonely: Boolean(raw.isLonely),
+        hasNightBadge: Boolean(raw.hasNightBadge),
+        shakeRewardDate: typeof raw.shakeRewardDate === 'string' ? raw.shakeRewardDate : '',
+        shakeRewardCount:
+          typeof raw.shakeRewardCount === 'number' ? Math.max(0, raw.shakeRewardCount) : 0,
+        sunglassesMode: Boolean(raw.sunglassesMode),
+        dailyTasks:
+          raw.dailyTasks && typeof raw.dailyTasks.date === 'string'
+            ? { ...this.createDefaultDailyTasks(raw.dailyTasks.date), ...raw.dailyTasks }
+            : this.createDefaultDailyTasks(),
+        poops: safePoops
+      };
+
+      this.ensureDailyTasksCurrent();
+
+      while (this.state.poops.length < Math.min(this.state.poopCount, MAX_POOP_COUNT)) {
+        this.state.poops.push(this.createRandomPoop(this.state.lastSaved));
+      }
+      this.state.poopCount = this.state.poops.length;
+    } else {
+      this.state = this.createDefaultState();
+    }
+
+    const summary = this.applyElapsedTime(Date.now());
+    await this.save();
+    this.notify();
+    this.startRealtimeLoop();
+
+    return summary;
+  }
+
+  /**
+   * 離線與即時經過時間演算法：
+   * - 每 2 小時生成 1 坨大便（上限 3 坨）
+   * - 若已解鎖自動掃地機器人且有電量，大便出現超過 10 分鐘會自動清理
+   * - 每 10 分鐘結算數值變化（香氛泡泡浴球 BUFF 期間清潔度下降減半）
+   */
+  applyElapsedTime(now: number): OfflineSummary | null {
+    const elapsedMs = Math.max(0, now - this.state.lastSaved);
+    if (elapsedMs < 1000) {
+      this.state.lastSaved = now;
+      return null;
+    }
+
+    // 離線超過 6 小時（且非睡眠狀態）會觸發孤單焦慮狀態
+    if (!this.state.isSleeping && elapsedMs >= 6 * 60 * 60 * 1000) {
+      this.state.isLonely = true;
+    }
+
+    // 1. 計算大便生成（每 2 小時 +1，最多 3 坨）
+    const totalPoopMs = this.state.poopRemainderMs + elapsedMs;
+    const newPoopTicks = Math.floor(totalPoopMs / POOP_INTERVAL_MS);
+    this.state.poopRemainderMs = totalPoopMs % POOP_INTERVAL_MS;
+
+    let actualNewPoops = 0;
+    for (let i = 0; i < newPoopTicks; i++) {
+      if (this.state.poops.length < MAX_POOP_COUNT) {
+        // 推算該坨大便產生的近似時間點
+        const poopTime = now - (newPoopTicks - 1 - i) * POOP_INTERVAL_MS - this.state.poopRemainderMs;
+        this.state.poops.push(this.createRandomPoop(Math.max(this.state.createdAt, poopTime)));
+        actualNewPoops++;
+      }
+    }
+    this.state.poopCount = this.state.poops.length;
+
+    // 2. 自動掃地機器人檢查：清理存在超過 10 分鐘的大便
+    const robotCleaned = this.runRobotVacuumCheck(now);
+
+    // 3. 計算每 10 分鐘的數值衰減與睡眠恢復
+    const totalDecayMs = this.state.decayRemainderMs + elapsedMs;
+    const decayTicks = Math.floor(totalDecayMs / DECAY_INTERVAL_MS);
+    this.state.decayRemainderMs = totalDecayMs % DECAY_INTERVAL_MS;
+
+    if (decayTicks > 0) {
+      const cappedTicks = Math.min(decayTicks, 432);
+      for (let t = 0; t < cappedTicks; t++) {
+        const tickTime = this.state.lastSaved + (t + 1) * DECAY_INTERVAL_MS;
+        this.applySingleDecayTick(tickTime);
+      }
+    }
+
+    this.state.lastSaved = now;
+
+    const elapsedMinutes = Math.floor(elapsedMs / 60000);
+    if (elapsedMinutes >= 10 || actualNewPoops > 0 || robotCleaned > 0) {
+      return {
+        elapsedMinutes,
+        newPoops: actualNewPoops,
+        robotCleaned
+      };
+    }
+    return null;
+  }
+
+  /** 自動掃地機器人清理超過 10 分鐘的大便 */
+  private runRobotVacuumCheck(now: number): number {
+    if (!this.state.unlockedItems.robotVacuum || this.state.robotCharges <= 0) {
+      return 0;
+    }
+
+    let cleaned = 0;
+    const remaining: PoopPosition[] = [];
+    for (const poop of this.state.poops) {
+      const ageMs = now - poop.createdAt;
+      if (ageMs >= ROBOT_CLEAN_DELAY_MS && this.state.robotCharges > 0) {
+        this.state.robotCharges -= 1;
+        cleaned += 1;
+      } else {
+        remaining.push(poop);
+      }
+    }
+
+    if (cleaned > 0) {
+      this.state.poops = remaining;
+      this.state.poopCount = remaining.length;
+    }
+    return cleaned;
+  }
+
+  /** 單次 10 分鐘的狀態數值結算（離線防死設計：所有數值自然衰減最低保底 15） */
+  private applySingleDecayTick(atTime: number): void {
+    const poops = this.state.poopCount;
+    const bed = this.state.currentBed;
+
+    if (this.state.isSleeping) {
+      this.state.hunger = this.clampWithFloor(this.state.hunger - 1.5, 15);
+      // 依小窩款式決定睡眠恢復倍率（1x / 1.25x / 1.5x / 2x）
+      if (bed === 'castle') {
+        this.state.health = this.clamp(this.state.health + 6);
+        this.state.happiness = this.clamp(this.state.happiness + 5);
+      } else if (bed === 'woodhouse') {
+        this.state.health = this.clamp(this.state.health + 4.5);
+        this.state.happiness = this.clamp(this.state.happiness + 2);
+      } else if (bed === 'cushion') {
+        this.state.health = this.clamp(this.state.health + 3.75);
+        this.state.happiness = this.clamp(this.state.happiness + 2.5);
+      } else {
+        this.state.health = this.clamp(this.state.health + 3);
+        this.state.happiness = this.clampWithFloor(this.state.happiness - 0.5, 15);
+      }
+    } else {
+      this.state.hunger = this.clampWithFloor(this.state.hunger - 3, 15);
+      const happyDrop = bed === 'woodhouse' || bed === 'castle' ? 1.5 : 2.5;
+      this.state.happiness = this.clampWithFloor(this.state.happiness - happyDrop, 15);
+    }
+
+    // 基礎清潔度下降 + 大便加速扣分（香氛泡泡浴球 2 小時內減半，保底 15）
+    let hygieneDrop = 1 + poops * 3.5;
+    if (atTime <= this.state.cleanBuffUntil) {
+      hygieneDrop *= 0.5;
+    }
+    this.state.hygiene = this.clampWithFloor(this.state.hygiene - hygieneDrop, 15);
+
+    let healthDrop = 0;
+    if (poops > 0) healthDrop += poops * 2;
+    if (this.state.hunger < 20) healthDrop += 2;
+    if (this.state.hygiene < 25) healthDrop += 2;
+    if (healthDrop > 0) {
+      this.state.health = this.clampWithFloor(this.state.health - healthDrop, 15);
+    }
+  }
+
+  /** 啟動遊戲內即時監控迴圈（每 15 秒檢查一次並自動存檔） */
+  private startRealtimeLoop(): void {
+    if (this.tickTimerId !== null) {
+      window.clearInterval(this.tickTimerId);
+    }
+    this.tickTimerId = window.setInterval(() => {
+      const before = JSON.stringify(this.state);
+      this.applyElapsedTime(Date.now());
+      if (this.state.isSleeping && this.state.health < 100) {
+        this.state.health = this.clamp(this.state.health + 1);
+      }
+      const after = JSON.stringify(this.state);
+      if (before !== after) {
+        void this.save();
+        this.notify();
+      }
+    }, 15000);
+  }
+
+  /** 頁面從背景切回前台時呼叫，立即補算離線時間 */
+  async syncFromBackground(): Promise<OfflineSummary | null> {
+    const summary = this.applyElapsedTime(Date.now());
+    await this.save();
+    this.notify();
+    return summary;
+  }
+
+  /** 取得目前寵物狀態機分類 */
+  getMoodState(): PetMoodState {
+    if (this.state.isSleeping) return 'sleeping';
+    if (this.state.health < 30) return 'sick';
+    if (this.state.isLonely || this.state.hunger < 30 || this.state.hygiene < 30) return 'sad';
+    return 'normal';
+  }
+
+  /**
+   * 計算目前頭頂動態情緒氣泡（依優先級由高到低）：
+   * 1. 生病求救 (health < 30)
+   * 2. 孤單焦慮 (isLonely)
+   * 3. 環境太髒 / 想上廁所 (hygiene < 30 || poopCount >= 2)
+   * 4. 肚子餓 (hunger < 40)
+   * 5. 想睡覺 (健康偏低 < 35，或深夜 22:00 後且距上次睡醒超過 2 小時)
+   * 6. 無聊想出門散步 (happiness < 50 且距上次外出超過 30 分鐘)
+   * 7. 心情極佳 (所有數值 > 80)
+   */
+  getThoughtType(now = Date.now()): ThoughtType {
+    if (this.state.isSleeping) return 'none';
+    if (this.state.health < 30) return 'sick';
+    if (this.state.isLonely) return 'lonely';
+    if (this.state.hygiene < 30 || this.state.poopCount >= 2) return 'dirty';
+    if (this.state.hunger < 40) return 'hungry';
+
+    const hour = new Date(now).getHours();
+    const awakeLongEnough = now - this.state.wokeUpAt > 2 * 60 * 60 * 1000;
+    // 只有健康偏低(<35)，或深夜(22:00~04:59)且距離上次睡醒已超過 2 小時，才溫柔提醒想睡覺
+    if (this.state.health < 35 || ((hour >= 22 || hour < 5) && awakeLongEnough)) {
+      return 'sleepy';
+    }
+
+    const thirtyMinMs = 30 * 60 * 1000;
+    if (this.state.happiness < 50 && now - this.state.lastWalkAt > thirtyMinMs) {
+      return 'walk';
+    }
+
+    if (
+      this.state.hunger > 80 &&
+      this.state.happiness > 80 &&
+      this.state.hygiene > 80 &&
+      this.state.health > 80
+    ) {
+      return 'happy';
+    }
+
+    return 'none';
+  }
+
+  /** 檢查是否可外出散步 */
+  canGoOutdoor(): ActionResult {
+    if (this.state.isSleeping) {
+      return { success: false, message: '狗狗正在小窩熟睡中，先開燈叫醒牠再出門吧！' };
+    }
+    if (this.state.isLonely) {
+      return { success: false, message: '狗狗覺得好孤單不想出門…請先按住牠安撫 3 秒吧 😢' };
+    }
+    if (this.state.health < 30) {
+      return { success: false, message: '狗狗生病不舒服，先在家治療休息吧！' };
+    }
+    if (this.state.hunger < 20) {
+      return { success: false, message: '肚子太餓沒力氣散步，先餵牠吃點東西吧！' };
+    }
+    return { success: true, message: '🌳 繫好牽繩，出發去公園散步囉！' };
+  }
+
+  /** 套用戶外散步戰利品與數值變化並寫入 IndexedDB */
+  applyOutdoorResult(summary: OutdoorSummary): void {
+    this.ensureDailyTasksCurrent();
+    this.state.dailyTasks.walkCount += 1;
+    this.state.coins = Math.max(0, this.state.coins + summary.coins);
+    if (summary.dentalBones > 0) {
+      this.state.inventory.dentalBone += summary.dentalBones;
+    }
+    this.state.happiness = this.clamp(this.state.happiness + summary.happinessDelta);
+    this.state.health = this.clamp(this.state.health + summary.healthDelta);
+    this.state.hygiene = this.clamp(this.state.hygiene + summary.hygieneDelta);
+    // 散步微微消耗 5 點飽食度
+    this.state.hunger = this.clamp(this.state.hunger - 5);
+    this.state.lastWalkAt = Date.now();
+    void this.save();
+    this.notify();
+  }
+
+  /** 取得目前狀態唯讀副本 */
+  getState(): PetState {
+    this.ensureDailyTasksCurrent();
+    return {
+      ...this.state,
+      inventory: { ...this.state.inventory },
+      unlockedItems: { ...this.state.unlockedItems },
+      unlockedBeds: [...this.state.unlockedBeds],
+      skills: { ...this.state.skills },
+      dailyTasks: { ...this.state.dailyTasks },
+      poops: this.state.poops.map((p) => ({ ...p }))
+    };
+  }
+
+  /** 計算目前有幾項今日任務獎勵可領取（供紅點徽章顯示） */
+  getClaimableDailyTaskCount(): number {
+    this.ensureDailyTasksCurrent();
+    const t = this.state.dailyTasks;
+    let count = 0;
+    if (t.feedCount >= 1 && !t.claimedFeed) count++;
+    if (t.petCount >= 3 && !t.claimedPet) count++;
+    if (t.walkCount >= 1 && !t.claimedWalk) count++;
+    if (t.feedCount >= 1 && t.petCount >= 3 && t.walkCount >= 1 && !t.claimedAllBonus) count++;
+    return count;
+  }
+
+  /** 📜 領取今日小目標獎勵（單項 +15 金幣，全部完成額外 +30 金幣） */
+  claimDailyTask(key: DailyTaskKey): ActionResult {
+    this.ensureDailyTasksCurrent();
+    const t = this.state.dailyTasks;
+
+    if (key === 'feed') {
+      if (t.claimedFeed) return { success: false, message: '這項任務獎勵已經領過囉！' };
+      if (t.feedCount < 1) return { success: false, message: '還沒完成「餵食 1 次」喔！' };
+      t.claimedFeed = true;
+      this.state.coins += 15;
+    } else if (key === 'pet') {
+      if (t.claimedPet) return { success: false, message: '這項任務獎勵已經領過囉！' };
+      if (t.petCount < 3) return { success: false, message: `再摸頭 ${3 - t.petCount} 次就能領獎囉！` };
+      t.claimedPet = true;
+      this.state.coins += 15;
+    } else if (key === 'walk') {
+      if (t.claimedWalk) return { success: false, message: '這項任務獎勵已經領過囉！' };
+      if (t.walkCount < 1) return { success: false, message: '還沒帶狗狗「外出散步 1 次」喔！' };
+      t.claimedWalk = true;
+      this.state.coins += 15;
+    } else {
+      if (t.claimedAllBonus) return { success: false, message: '今日全勤大獎已經領過囉！' };
+      if (t.feedCount < 1 || t.petCount < 3 || t.walkCount < 1) {
+        return { success: false, message: '請先完成全部 3 項今日任務！' };
+      }
+      t.claimedAllBonus = true;
+      this.state.coins += 30;
+      void this.save();
+      this.notify();
+      return {
+        success: true,
+        bonusCoins: 30,
+        floatingTexts: [{ text: '+30 🪙', tone: 'coin' }],
+        message: '🎉 今日任務全達成！領取全勤額外獎勵 +30 🪙！'
+      };
+    }
+
+    void this.save();
+    this.notify();
+    return {
+      success: true,
+      bonusCoins: 15,
+      floatingTexts: [{ text: '+15 🪙', tone: 'coin' }],
+      message: '📜 任務獎勵領取成功！獲得 +15 🪙'
+    };
+  }
+
+  /** 📤 匯出存檔為 UTF-8 安全 Base64 字串 */
+  exportSaveCode(): string {
+    const json = JSON.stringify(this.getState());
+    const bytes = new TextEncoder().encode(json);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return btoa(binary);
+  }
+
+  /** 📥 驗證並匯入 Base64 存檔碼至 IndexedDB */
+  async importSaveCode(rawCode: string): Promise<ActionResult> {
+    const trimmed = rawCode.trim();
+    if (!trimmed) {
+      return { success: false, message: '請先貼上存檔碼再按匯入！' };
+    }
+    try {
+      const binary = atob(trimmed);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const jsonStr = new TextDecoder().decode(bytes);
+      const parsed = JSON.parse(jsonStr) as Partial<PetState>;
+
+      // 嚴格驗證必要欄位避免損毀存檔
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        typeof parsed.hunger !== 'number' ||
+        typeof parsed.happiness !== 'number' ||
+        typeof parsed.hygiene !== 'number' ||
+        typeof parsed.health !== 'number' ||
+        typeof parsed.lastSaved !== 'number'
+      ) {
+        return { success: false, message: '存檔碼格式不正確，請確認是否完整複製！' };
+      }
+
+      await this.storage.save({
+        ...this.createDefaultState(),
+        ...parsed,
+        lastSaved: Date.now()
+      });
+
+      return { success: true, message: '✅ 存檔匯入成功！正在重新載入進度...' };
+    } catch {
+      return { success: false, message: '無法解析存檔碼，請檢查字串是否完整！' };
+    }
+  }
+
+  /** 判斷是否處於用餐共鳴時段（11:30~13:30 或 17:30~20:00） */
+  isMealSyncTime(now = new Date()): boolean {
+    const mins = now.getHours() * 60 + now.getMinutes();
+    return (mins >= 690 && mins <= 810) || (mins >= 1050 && mins <= 1200);
+  }
+
+  /** 判斷是否處於深夜暖心彩蛋時段（00:30 ~ 05:00） */
+  isLateNightTime(now = new Date()): boolean {
+    const mins = now.getHours() * 60 + now.getMinutes();
+    return mins >= 30 && mins < 300;
+  }
+
+  /** 取得所有已精通（熟練度 100%）的才藝清單 */
+  getMasteredSkills(): SkillId[] {
+    const list: SkillId[] = [];
+    if (this.state.skills.sit >= 100) list.push('sit');
+    if (this.state.skills.spin >= 100) list.push('spin');
+    if (this.state.skills.playDead >= 100) list.push('playDead');
+    if (this.state.skills.shake >= 100) list.push('shake');
+    return list;
+  }
+
+  /** 是否已解鎖酷炫墨鏡造型（解鎖任一傳奇玩具或累積陪伴達第 3 天） */
+  isSunglassesUnlocked(): boolean {
+    return (
+      this.state.unlockedItems.squeakyToy ||
+      this.state.unlockedItems.robotVacuum ||
+      this.state.unlockedItems.goldenBall ||
+      this.getCompanionDays() >= 3
+    );
+  }
+
+  /** 🕶️ 切換酷炫墨鏡造型 */
+  toggleSunglasses(): ActionResult {
+    if (!this.isSunglassesUnlocked()) {
+      return {
+        success: false,
+        message: '需解鎖任一傳奇玩具或陪伴滿 3 天才可配戴墨鏡喔！'
+      };
+    }
+    this.state.sunglassesMode = !this.state.sunglassesMode;
+    void this.save();
+    this.notify();
+    return {
+      success: true,
+      message: this.state.sunglassesMode
+        ? '🕶️ 戴上酷炫像素墨鏡！散步撿金幣機率 +10%！'
+        : '已摘下墨鏡，回歸可愛本色！'
+    };
+  }
+
+  /** 🎓 進行才藝訓練（消耗 5 飽食、+15% 熟練度、+5 心情） */
+  trainSkill(skillId: SkillId): ActionResult {
+    if (this.state.isSleeping) {
+      return { success: false, message: '狗狗正在睡覺，醒來再練習才藝吧！' };
+    }
+    if (this.state.isLonely) {
+      return { success: false, message: '狗狗現在好孤單沒心情練習…請先按住安撫牠 3 秒 😢' };
+    }
+    if (this.state.health < 30) {
+      return { success: false, message: '狗狗生病了，先治療恢復健康再訓練吧！' };
+    }
+    if (this.state.hunger < 10) {
+      return { success: false, message: '肚子太餓沒力氣訓練，先餵牠吃點東西吧！' };
+    }
+
+    const before = this.state.skills[skillId];
+    this.state.hunger = this.clamp(this.state.hunger - 5);
+    this.state.happiness = this.clamp(this.state.happiness + 5);
+    this.state.skills[skillId] = Math.min(100, before + 15);
+    void this.save();
+    this.notify();
+
+    const nameMap: Record<SkillId, string> = {
+      sit: '坐下',
+      spin: '轉圈圈',
+      playDead: '裝死',
+      shake: '握手'
+    };
+    const after = this.state.skills[skillId];
+    if (before < 100 && after >= 100) {
+      return {
+        success: true,
+        message: `🎓 恭喜精通「${nameMap[skillId]}」！以後會自主表演賺打賞金幣！`
+      };
+    }
+    return {
+      success: true,
+      message: `🎓 練習「${nameMap[skillId]}」成功！熟練度 ${after}%（心情 +5）`
+    };
+  }
+
+  /** ⭐ 點擊自主表演精通才藝的狗狗，獲得 +10 金幣表演打賞 */
+  claimTrickTip(skillId: SkillId): ActionResult {
+    this.state.coins += 10;
+    this.state.happiness = this.clamp(this.state.happiness + 4);
+    void this.save();
+    this.notify();
+    const nameMap: Record<SkillId, string> = {
+      sit: '坐下',
+      spin: '轉圈圈',
+      playDead: '裝死',
+      shake: '握手'
+    };
+    return {
+      success: true,
+      bonusCoins: 10,
+      message: `🌟 精彩「${nameMap[skillId]}」表演！打賞 +10 🪙、心情 +4`
+    };
+  }
+
+  /** 💗 持續按住撫摸 3 秒完成安撫，解除孤單焦慮狀態 */
+  finishComfort(): ActionResult {
+    this.state.isLonely = false;
+    this.state.happiness = this.clamp(this.state.happiness + 25);
+    this.state.health = this.clamp(this.state.health + 5);
+    void this.save();
+    this.notify();
+    return {
+      success: true,
+      message: '💗 安撫成功！狗狗不再孤單，開心跳起來了（心情 +25）！'
+    };
+  }
+
+  /** 🌙 深夜暖心彩蛋：撫摸回應獲得「熬夜陪伴獎章」與微量心情加成 */
+  claimNightCompanionReward(): ActionResult {
+    const firstTime = !this.state.hasNightBadge;
+    this.state.hasNightBadge = true;
+    this.state.happiness = this.clamp(this.state.happiness + 6);
+    void this.save();
+    this.notify();
+    return {
+      success: true,
+      message: firstTime
+        ? '🏅 獲得「熬夜陪伴獎章」！這麼晚辛苦了，早點休息喔 🌙'
+        : '🌙 狗狗輕輕蹭了蹭你，陪你度過深夜（心情 +6）'
+    };
+  }
+
+  /** 📱 手機搖一搖甩毛彩蛋（每日最多 3 次甩出 3~8 金幣） */
+  triggerShakeFuzz(): ActionResult {
+    if (this.state.isSleeping) {
+      return { success: false, message: '狗狗正在睡覺，輕一點別搖醒牠囉！' };
+    }
+
+    const d = new Date();
+    const todayKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (this.state.shakeRewardDate !== todayKey) {
+      this.state.shakeRewardDate = todayKey;
+      this.state.shakeRewardCount = 0;
+    }
+
+    let bonusCoins = 0;
+    if (this.state.shakeRewardCount < 3 && Math.random() < 0.85) {
+      bonusCoins = 3 + Math.floor(Math.random() * 6); // 3 ~ 8 金幣
+      this.state.coins += bonusCoins;
+      this.state.shakeRewardCount += 1;
+    }
+
+    void this.save();
+    this.notify();
+
+    if (bonusCoins > 0) {
+      return {
+        success: true,
+        bonusCoins,
+        message: `✨ 抖抖毛～從毛髮裡甩出 +${bonusCoins} 🪙！（今日 ${this.state.shakeRewardCount}/3）`
+      };
+    }
+    return {
+      success: true,
+      bonusCoins: 0,
+      message: '🐾 狗狗開心地甩了甩毛～蓬鬆又可愛！'
+    };
+  }
+
+  /** 購買或切換小窩款式 */
+  buyOrEquipBed(bedType: BedType): ActionResult & { isNewPurchase?: boolean } {
+    if (this.state.unlockedBeds.includes(bedType)) {
+      if (this.state.currentBed === bedType) {
+        return { success: false, message: '目前已經在使用這個小窩款式囉！' };
+      }
+      this.state.currentBed = bedType;
+      void this.save();
+      this.notify();
+      return {
+        success: true,
+        isNewPurchase: false,
+        message: '🏠 已換上新的小窩款式！'
+      };
+    }
+
+    const price = BED_PRICES[bedType];
+    if (this.state.coins < price) {
+      return {
+        success: false,
+        message: '金幣不足，快去玩小遊戲賺錢吧！'
+      };
+    }
+
+    this.state.coins -= price;
+    this.state.unlockedBeds.push(bedType);
+    this.state.currentBed = bedType;
+    void this.save();
+    this.notify();
+
+    const nameMap: Record<BedType, string> = {
+      cardboard: '瓦楞紙箱小窩',
+      cushion: '加厚絨毛骨頭軟墊',
+      woodhouse: '經典紅頂木頭狗屋',
+      castle: '皇家黃金狗城堡'
+    };
+    return {
+      success: true,
+      isNewPurchase: true,
+      message: `🎉 恭喜升級「${nameMap[bedType]}」！睡眠品質大幅提升！`
+    };
+  }
+
+  /** 是否已解鎖傳說彈力黃金球 */
+  hasGoldenBall(): boolean {
+    return this.state.unlockedItems.goldenBall;
+  }
+
+  /** 是否已解鎖啾啾骨頭玩具 */
+  hasSqueakyToy(): boolean {
+    return this.state.unlockedItems.squeakyToy;
+  }
+
+  /** 是否已解鎖自動掃地機器人 */
+  hasRobotVacuum(): boolean {
+    return this.state.unlockedItems.robotVacuum;
+  }
+
+  /** 檢核「傳說彈力黃金球」3 項解鎖門檻進度 */
+  getGoldenBallStatus(): GoldenBallRequirementStatus {
+    const requiredCoins = SHOP_PRICES.goldenBall;
+    const requiredDays = 3;
+    const requiredStat = 90;
+    const days = this.getCompanionDays();
+    const hasCoins = this.state.coins >= requiredCoins;
+    const hasDays = days >= requiredDays;
+    const hasMoodHealth = this.state.happiness >= requiredStat && this.state.health >= requiredStat;
+    const unlocked = this.state.unlockedItems.goldenBall;
+
+    return {
+      unlocked,
+      canBuy: !unlocked && hasCoins && hasDays && hasMoodHealth,
+      coins: this.state.coins,
+      requiredCoins,
+      hasCoins,
+      days,
+      requiredDays,
+      hasDays,
+      happiness: this.state.happiness,
+      health: this.state.health,
+      requiredStat,
+      hasMoodHealth
+    };
+  }
+
+  /** 計算陪伴天數（第一天為第 1 天） */
+  getCompanionDays(now = Date.now()): number {
+    const elapsedMs = Math.max(0, now - this.state.createdAt);
+    return Math.floor(elapsedMs / (24 * 60 * 60 * 1000)) + 1;
+  }
+
+  /** 切換靜音狀態並存入 IndexedDB */
+  toggleMute(): boolean {
+    this.state.isMuted = !this.state.isMuted;
+    void this.save();
+    this.notify();
+    return this.state.isMuted;
+  }
+
+  /** 訂閱狀態變更 */
+  subscribe(listener: StateListener): () => void {
+    this.listeners.add(listener);
+    listener(this.getState(), this.getMoodState());
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private notify(): void {
+    const snapshot = this.getState();
+    const mood = this.getMoodState();
+    this.listeners.forEach((fn) => fn(snapshot, mood));
+  }
+
+  async save(): Promise<void> {
+    this.state.lastSaved = Date.now();
+    await this.storage.save(this.state);
+  }
+
+  // ==================== 玩家基礎互動行為 ====================
+
+  /** 🍖 餵食（11:30~13:30 或 17:30~20:00 觸發用餐時間共鳴：效果額外 +20%！） */
+  feed(): ActionResult {
+    if (this.state.isSleeping) {
+      return { success: false, message: '狗狗正在睡覺，先開燈叫醒牠吧！' };
+    }
+    if (this.state.hunger >= 98) {
+      return { success: false, message: '已經吃得飽嘟嘟囉！' };
+    }
+    const mealSync = this.isMealSyncTime();
+    const mult = mealSync ? 1.2 : 1;
+    const hungerGain = Math.round(28 * mult);
+    const happyGain = Math.round(6 * mult);
+
+    this.ensureDailyTasksCurrent();
+    this.state.dailyTasks.feedCount += 1;
+    this.state.hunger = this.clamp(this.state.hunger + hungerGain);
+    this.state.happiness = this.clamp(this.state.happiness + happyGain);
+    void this.save();
+    this.notify();
+    return {
+      success: true,
+      mealSync,
+      floatingTexts: [
+        { text: `+${hungerGain} 飽食`, tone: 'good' },
+        { text: `+${happyGain} 心情`, tone: 'good' }
+      ],
+      message: mealSync
+        ? `🍽️ 和主人一起吃飯！飽食 +${hungerGain}、心情 +${happyGain} (+20% 共鳴)`
+        : `大口吃飼料中！飽食度 +${hungerGain}`
+    };
+  }
+
+  /** 🧼 檢查是否可進入「滑動擦拭洗澡」模式 */
+  canStartBath(): ActionResult {
+    if (this.state.isSleeping) {
+      return { success: false, message: '狗狗睡著了，別在睡夢中幫牠洗澡啦！' };
+    }
+    return {
+      success: true,
+      message: '🫧 用手指在狗狗身上左右滑動搓泡泡吧！'
+    };
+  }
+
+  /** 🧼 搓泡泡刷滿 100% 完成洗澡（同步清理地板大便並大幅恢復清潔度） */
+  finishScrubBath(): ActionResult {
+    const clearedPoops = this.state.poops.length;
+    this.state.poops = [];
+    this.state.poopCount = 0;
+    this.state.hygiene = this.clamp(this.state.hygiene + 45);
+    this.state.happiness = this.clamp(this.state.happiness + 8);
+    void this.save();
+    this.notify();
+
+    if (clearedPoops > 0) {
+      return {
+        success: true,
+        clearedPoops,
+        message: `✨ 洗得亮晶晶！清掉 ${clearedPoops} 坨大便，清潔度大幅提升！`
+      };
+    }
+    return {
+      success: true,
+      clearedPoops: 0,
+      message: '✨ 泡泡澡洗完囉！香噴噴超舒服！'
+    };
+  }
+
+  /** 💩 直接在指定地板比例座標生成 1 坨大便並寫入 IndexedDB */
+  spawnPoopAt(rx: number, ry: number): PoopPosition | null {
+    if (this.state.poops.length >= MAX_POOP_COUNT) {
+      return null;
+    }
+    const clampedRx = Math.max(0.12, Math.min(0.88, rx));
+    const clampedRy = Math.max(0.72, Math.min(0.92, ry));
+    const poop: PoopPosition = {
+      id: `poop_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      rx: clampedRx,
+      ry: clampedRy,
+      createdAt: Date.now()
+    };
+    this.state.poops.push(poop);
+    this.state.poopCount = this.state.poops.length;
+    void this.save();
+    this.notify();
+    return poop;
+  }
+
+  /** 🧹 直接點擊地板上的單坨大便鏟除（有機率獲得 +2~5 金幣勤勞獎勵） */
+  cleanSinglePoop(poopId: string): ActionResult & { bonusCoins?: number } {
+    const idx = this.state.poops.findIndex((p) => p.id === poopId);
+    if (idx === -1) {
+      return { success: false, message: '這坨大便已經清掉囉！' };
+    }
+    this.state.poops.splice(idx, 1);
+    this.state.poopCount = this.state.poops.length;
+    this.state.hygiene = this.clamp(this.state.hygiene + 12);
+
+    // 60% 機率獲得勤勞鏟屎獎勵 +2 ~ 5 金幣
+    let bonusCoins = 0;
+    if (Math.random() < 0.6) {
+      bonusCoins = 2 + Math.floor(Math.random() * 4);
+      this.state.coins += bonusCoins;
+    }
+
+    void this.save();
+    this.notify();
+    return {
+      success: true,
+      clearedPoops: 1,
+      bonusCoins,
+      message:
+        bonusCoins > 0
+          ? `🧹 鏟屎成功！清潔 +12，勤勞獎勵 +${bonusCoins} 🪙！`
+          : '🧹 鏟屎成功！地板變乾淨了（清潔 +12）'
+    };
+  }
+
+  /** 🧼 保留既有立即清理 API（供相容使用） */
+  clean(): ActionResult {
+    if (this.state.isSleeping) {
+      return { success: false, message: '狗狗睡著了，別在睡夢中幫牠洗澡啦！' };
+    }
+    return this.finishScrubBath();
+  }
+
+  /** 🎾 玩耍（若處於孤單狀態會拒絕；解鎖傳說彈力黃金球心情補滿 + 機率撿金幣！） */
+  play(): ActionResult {
+    if (this.state.isSleeping) {
+      return { success: false, message: '狗狗還在睡覺呢，先開燈吧！' };
+    }
+    if (this.state.isLonely) {
+      return { success: false, message: '狗狗覺得好孤單不想玩球…請先按住牠安撫 3 秒吧 😢' };
+    }
+    if (this.state.health < 30) {
+      return { success: false, message: '狗狗生病沒力氣，先幫牠治療吧！' };
+    }
+    if (this.state.hunger < 15) {
+      return { success: false, message: '肚子太餓跑不動了，先餵牠吃飯吧！' };
+    }
+
+    const hasGolden = this.hasGoldenBall();
+    this.state.hunger = this.clamp(this.state.hunger - 6);
+    this.state.hygiene = this.clamp(this.state.hygiene - 4);
+
+    if (hasGolden) {
+      this.state.happiness = 100;
+      // 50% 機率在玩耍後額外撿到 5 ~ 15 金幣
+      let bonusCoins = 0;
+      if (Math.random() < 0.5) {
+        bonusCoins = 5 + Math.floor(Math.random() * 11);
+        this.state.coins += bonusCoins;
+      }
+      void this.save();
+      this.notify();
+      return {
+        success: true,
+        message:
+          bonusCoins > 0
+            ? `✨ 傳說黃金球！心情補滿 100，還撿到 +${bonusCoins} 🪙！`
+            : '✨ 傳說黃金球閃耀出擊！心情直接補滿 100！'
+      };
+    }
+
+    this.state.happiness = this.clamp(this.state.happiness + 24);
+    void this.save();
+    this.notify();
+    return { success: true, message: '接網球超開心！心情值 +24' };
+  }
+
+  /** 💉 治療 */
+  heal(): ActionResult {
+    if (this.state.isSleeping) {
+      return { success: false, message: '先開燈叫醒狗狗再打針吧！' };
+    }
+    if (this.state.health >= 95) {
+      return { success: false, message: '狗狗現在頭好壯壯，不需要打針喔！' };
+    }
+    this.state.health = this.clamp(this.state.health + 45);
+    this.state.happiness = this.clamp(this.state.happiness - 3);
+    void this.save();
+    this.notify();
+    return { success: true, message: '勇敢打完針，健康值大幅恢復！' };
+  }
+
+  /** 💡 關燈睡覺 / 開燈起床（皇家黃金狗城堡睡醒可額外獲得 +5~10 好夢零用錢！） */
+  toggleSleep(): ActionResult {
+    const wasSleeping = this.state.isSleeping;
+    this.state.isSleeping = !wasSleeping;
+
+    let bonusCoins = 0;
+    if (wasSleeping) {
+      // 記錄醒來時間：接下來 2 小時精神飽滿，深夜也不會一直掛著想睡氣泡
+      this.state.wokeUpAt = Date.now();
+      if (this.state.currentBed === 'castle') {
+        bonusCoins = 5 + Math.floor(Math.random() * 6);
+        this.state.coins += bonusCoins;
+      }
+    }
+
+    void this.save();
+    this.notify();
+
+    if (this.state.isSleeping) {
+      return { success: true, message: '晚安囉～狗狗走回小窩進入睡眠恢復模式' };
+    }
+    if (bonusCoins > 0) {
+      return {
+        success: true,
+        message: `👑 早安！在黃金城堡做了好夢，獲得 +${bonusCoins} 🪙 好夢零用錢！`
+      };
+    }
+    return { success: true, message: '早安！伸個懶腰精神滿滿～' };
+  }
+
+  /** 🐾 直接點擊寵物摸摸（解鎖啾啾骨頭玩具額外 +2；主動撒嬌時雙倍加成！） */
+  petTouch(isSeekingAttention = false): ActionResult {
+    if (this.state.isSleeping) {
+      return { success: true, message: 'Zzz... 睡夢中微微搖了搖尾巴' };
+    }
+    this.ensureDailyTasksCurrent();
+    this.state.dailyTasks.petCount += 1;
+    const baseGain = 5 + (this.hasSqueakyToy() ? 2 : 0);
+    const gain = isSeekingAttention ? baseGain * 2 : baseGain;
+    this.state.happiness = this.clamp(this.state.happiness + gain);
+    void this.save();
+    this.notify();
+    if (isSeekingAttention) {
+      return {
+        success: true,
+        floatingTexts: [{ text: `+${gain} 心情`, tone: 'good' }],
+        message: `💖 回應撒嬌雙倍開心！心情 +${gain}`
+      };
+    }
+    return {
+      success: true,
+      floatingTexts: [{ text: `+${gain} 心情`, tone: 'good' }],
+      message: this.hasSqueakyToy()
+        ? `🧸 啾啾！摸摸頭超開心！心情 +${gain}`
+        : `摸摸頭好開心！心情 +${gain}`
+    };
+  }
+
+  /** 🖐️ 按住撫摸持續每 1 秒增加心情值（翻肚肚撒嬌狀態額外提升心情！） */
+  petHoldTick(isBellyRub = false): ActionResult {
+    if (this.state.isSleeping) {
+      return { success: false, message: 'Zzz... 熟睡中' };
+    }
+    this.ensureDailyTasksCurrent();
+    this.state.dailyTasks.petCount += 1;
+    const base = isBellyRub ? 7 : 4;
+    const gain = base + (this.hasSqueakyToy() ? 2 : 0);
+    this.state.happiness = this.clamp(this.state.happiness + gain);
+    void this.save();
+    this.notify();
+    return {
+      success: true,
+      floatingTexts: [{ text: `+${gain} 心情`, tone: 'good' }],
+      message: isBellyRub
+        ? `🥰 翻肚肚撒嬌超享受！心情大幅 +${gain}`
+        : `🖐️ 舒服地享受撫摸中～ 心情 +${gain}`
+    };
+  }
+
+  // ==================== 小遊戲與多分類寵物雜貨店 ====================
+
+  /** 檢查目前是否可以進入接骨頭小遊戲 */
+  canPlayMiniGame(): ActionResult {
+    if (this.state.isLonely) {
+      return { success: false, message: '狗狗覺得好孤單…請先按住牠安撫 3 秒吧 😢' };
+    }
+    if (this.state.isSleeping || this.state.health < 30) {
+      return { success: false, message: '寵物現在無法玩遊戲（請先喚醒或治療）' };
+    }
+    return { success: true, message: '準備開始接骨頭大挑戰！' };
+  }
+
+  /** 小遊戲結算：得分 ÷ 2 換算金幣，心情 +10，飽食 -5 */
+  applyMiniGameReward(score: number): MiniGameSummary {
+    const safeScore = Math.max(0, Math.floor(score));
+    const earnedCoins = Math.floor(safeScore / 2);
+
+    this.state.coins = Math.max(0, this.state.coins + earnedCoins);
+    this.state.happiness = this.clamp(this.state.happiness + 10);
+    this.state.hunger = this.clamp(this.state.hunger - 5);
+    void this.save();
+    this.notify();
+
+    return {
+      score: safeScore,
+      earnedCoins,
+      totalCoins: this.state.coins
+    };
+  }
+
+  /** 為自動掃地機器人充電（花費 10 金幣補回 3 次清理額度） */
+  rechargeRobot(): ActionResult {
+    if (!this.state.unlockedItems.robotVacuum) {
+      return { success: false, message: '尚未購買自動掃地機器人喔！' };
+    }
+    if (this.state.robotCharges >= ROBOT_MAX_CHARGES) {
+      return { success: false, message: '掃地機器人電力滿格中（3/3）！' };
+    }
+    if (this.state.coins < ROBOT_RECHARGE_COST) {
+      return { success: false, message: '金幣不足 10 枚，無法幫掃地機器人充電！' };
+    }
+    this.state.coins -= ROBOT_RECHARGE_COST;
+    this.state.robotCharges = ROBOT_MAX_CHARGES;
+    this.runRobotVacuumCheck(Date.now());
+    void this.save();
+    this.notify();
+    return {
+      success: true,
+      message: '🧹 掃地機器人充電完成！恢復 3 次自動清理'
+    };
+  }
+
+  /** 購買商店商品（支援美食點心、日常護理、傳奇玩具三大類） */
+  buyShopItem(itemId: ShopItemId): ActionResult {
+    // 1. 傳奇玩具：傳說彈力黃金球需同時通過 3 項門檻
+    if (itemId === 'goldenBall') {
+      const status = this.getGoldenBallStatus();
+      if (status.unlocked) {
+        return { success: false, message: '已經解鎖傳說彈力黃金球囉！' };
+      }
+      if (!status.canBuy) {
+        const missing: string[] = [];
+        if (!status.hasCoins) missing.push(`需 ${status.requiredCoins} 金幣`);
+        if (!status.hasDays) missing.push(`陪伴達 ${status.requiredDays} 天 (目前第 ${status.days} 天)`);
+        if (!status.hasMoodHealth) missing.push('心情與健康需 ≥ 90');
+        return {
+          success: false,
+          lockedShake: true,
+          message: `🔒 尚未達成解鎖條件：${missing.join(' / ')}`
+        };
+      }
+      this.state.coins -= SHOP_PRICES.goldenBall;
+      this.state.unlockedItems.goldenBall = true;
+      void this.save();
+      this.notify();
+      return {
+        success: true,
+        message: '🏆 傳說彈力黃金球解鎖！玩耍將變金球並補滿心情！'
+      };
+    }
+
+    // 2. 其他永久傳奇玩具
+    if (itemId === 'squeakyToy') {
+      if (this.state.unlockedItems.squeakyToy) {
+        return { success: false, message: '已經擁有啾啾骨頭玩具囉！' };
+      }
+      if (this.state.coins < SHOP_PRICES.squeakyToy) {
+        return { success: false, lockedShake: true, message: '金幣不足，快去玩小遊戲賺錢吧！' };
+      }
+      this.state.coins -= SHOP_PRICES.squeakyToy;
+      this.state.unlockedItems.squeakyToy = true;
+      void this.save();
+      this.notify();
+      return {
+        success: true,
+        message: '🧸 解鎖啾啾骨頭玩具！摸頭額外 +2 心情並發出啾啾聲！'
+      };
+    }
+
+    if (itemId === 'robotVacuum') {
+      if (this.state.unlockedItems.robotVacuum) {
+        return this.rechargeRobot();
+      }
+      if (this.state.coins < SHOP_PRICES.robotVacuum) {
+        return { success: false, lockedShake: true, message: '金幣不足，快去玩小遊戲賺錢吧！' };
+      }
+      this.state.coins -= SHOP_PRICES.robotVacuum;
+      this.state.unlockedItems.robotVacuum = true;
+      this.state.robotCharges = ROBOT_MAX_CHARGES;
+      this.runRobotVacuumCheck(Date.now());
+      void this.save();
+      this.notify();
+      return {
+        success: true,
+        message: '🧹 自動掃地機器人上工！大便超過 10 分鐘會自動清理！'
+      };
+    }
+
+    // 3. 消耗品檢查金幣
+    const price = SHOP_PRICES[itemId];
+    if (this.state.coins < price) {
+      return { success: false, message: '金幣不足，快去玩小遊戲賺錢吧！' };
+    }
+    this.state.coins -= price;
+
+    // 活力能量飲：即使正在睡覺也能直接喝下立刻喚醒
+    if (itemId === 'energyDrink') {
+      return this.applyConsumableEffect('energyDrink', false);
+    }
+
+    // 其他消耗品：若正在睡覺則貼心存入背包，清醒時直接享用
+    if (this.state.isSleeping) {
+      this.state.inventory[itemId] += 1;
+      void this.save();
+      this.notify();
+      return {
+        success: true,
+        message: `狗狗正在睡覺，道具已存入背包（目前 ×${this.state.inventory[itemId]}）`
+      };
+    }
+
+    return this.applyConsumableEffect(itemId, false);
+  }
+
+  /** 使用背包內存放的消耗品 */
+  useInventoryItem(itemId: ConsumableItemId): ActionResult {
+    if (this.state.inventory[itemId] <= 0) {
+      return { success: false, message: '背包裡沒有這個道具囉！' };
+    }
+    if (itemId !== 'energyDrink' && this.state.isSleeping) {
+      return { success: false, message: '狗狗還在睡覺，先開燈再使用吧！' };
+    }
+    return this.applyConsumableEffect(itemId, true);
+  }
+
+  /** 套用各消耗品的實際數值與房間特效 */
+  private applyConsumableEffect(itemId: ConsumableItemId, fromBag: boolean): ActionResult {
+    if (fromBag) {
+      this.state.inventory[itemId] = Math.max(0, this.state.inventory[itemId] - 1);
+    }
+
+    let res: ActionResult;
+    const mealSync = this.isMealSyncTime();
+    const foodMult = mealSync ? 1.2 : 1;
+
+    switch (itemId) {
+      case 'dentalBone': {
+        const h = Math.round(15 * foodMult);
+        this.state.hunger = this.clamp(this.state.hunger + h);
+        this.state.hygiene = this.clamp(this.state.hygiene + 10);
+        res = {
+          success: true,
+          mealSync,
+          message: mealSync
+            ? `🍽️ 和主人一起吃潔牙骨！飽食 +${h}、清潔 +10 (+20%)`
+            : '🦴 啃潔牙骨！飽食 +15、清潔 +10',
+          triggerRoomAction: 'feed'
+        };
+        break;
+      }
+      case 'steak': {
+        const h = Math.round(60 * foodMult);
+        const m = Math.round(25 * foodMult);
+        this.state.hunger = this.clamp(this.state.hunger + h);
+        this.state.happiness = this.clamp(this.state.happiness + m);
+        res = {
+          success: true,
+          mealSync,
+          message: mealSync
+            ? `🍽️ 和主人一起吃戰斧牛排！飽食 +${h}、心情 +${m} (+20%)`
+            : '🥩 享用頂級戰斧牛排！飽食 +60、心情 +25',
+          triggerRoomAction: 'feed'
+        };
+        break;
+      }
+      case 'cake': {
+        const h = Math.round(40 * foodMult);
+        const m = Math.round(40 * foodMult);
+        this.state.hunger = this.clamp(this.state.hunger + h);
+        this.state.happiness = this.clamp(this.state.happiness + m);
+        this.state.health = this.clamp(this.state.health + 40);
+        res = {
+          success: true,
+          mealSync,
+          message: mealSync
+            ? `🍽️ 和主人共享豪華蛋糕！飽食 +${h}、心情 +${m}、健康 +40！`
+            : '🎂 豪華寵物蛋糕！飽食／心情／健康全部 +40！',
+          triggerRoomAction: 'cake'
+        };
+        break;
+      }
+      case 'bathBomb':
+        this.state.hygiene = 100;
+        this.state.cleanBuffUntil = Date.now() + 2 * 60 * 60 * 1000;
+        res = {
+          success: true,
+          message: '🫧 香氛泡泡浴！清潔補滿 100，2 小時內減緩變髒！',
+          triggerRoomAction: 'clean'
+        };
+        break;
+      case 'energyDrink':
+        this.state.isSleeping = false;
+        this.state.wokeUpAt = Date.now();
+        this.state.health = this.clamp(this.state.health + 30);
+        this.state.happiness = this.clamp(this.state.happiness + 12);
+        res = {
+          success: true,
+          message: '⚡ 活力能量飲！精神飽滿醒來，健康 +30！',
+          triggerRoomAction: 'heal'
+        };
+        break;
+      case 'medicine':
+      default:
+        this.state.health = 100;
+        res = {
+          success: true,
+          message: '💊 特效營養劑！健康補滿 100 並解除生病！',
+          triggerRoomAction: 'heal'
+        };
+        break;
+    }
+
+    void this.save();
+    this.notify();
+    return res;
+  }
+
+  destroy(): void {
+    if (this.tickTimerId !== null) {
+      window.clearInterval(this.tickTimerId);
+      this.tickTimerId = null;
+    }
+  }
+}

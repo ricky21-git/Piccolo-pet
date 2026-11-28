@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#f5deb3" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Piccolo寵物" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/app-icon.png" />
+    <link rel="icon" type="image/png" href="/app-icon.png" />
+    <!-- 引入繁體中文 16-bit 點陣字體 Cubic 11 與 DotGothic16 備援 -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/@fontsource/cubic-11@5.2.5/index.css"
+    />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap"
+    />
+    <title>Piccolo寵物</title>
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <!-- 非 standalone 模式時顯示的加入主畫面引導條 -->
+      <div id="install-banner" class="install-banner hidden" role="banner">
+        <span id="install-banner-text" class="install-banner-text">
+          📲 點擊瀏覽器「分享 → 加入主畫面」，體驗全螢幕電子雞！
+        </span>
+        <button id="install-banner-close" class="install-banner-close" aria-label="關閉提示">
+          ✕
+        </button>
+      </div>
+
+      <!-- 頂部像素風狀態列 -->
+      <header class="hud-header">
+        <div class="hud-title-row">
+          <div class="hud-brand-group">
+            <span class="power-led" aria-hidden="true"></span>
+            <span id="companion-days" class="days-badge">陪伴第 1 天</span>
+            <button id="btn-tasks" class="tasks-mini-btn" type="button" title="今日小目標">
+              📜 任務<span id="task-dot" class="task-dot hidden"></span>
+            </button>
+          </div>
+          <div class="hud-right-group">
+            <span id="coin-badge" class="coin-badge" title="持有金幣">🪙 50</span>
+            <span id="mood-badge" class="mood-badge mood-normal">活力滿滿</span>
+            <button
+              id="btn-sunglasses"
+              class="mute-btn shades-btn hidden"
+              type="button"
+              aria-label="切換酷炫墨鏡造型"
+              title="酷炫墨鏡造型切換"
+            >
+              🕶️
+            </button>
+            <button
+              id="btn-mute"
+              class="mute-btn"
+              type="button"
+              aria-label="切換音效靜音"
+              title="音效開關"
+            >
+              🔊
+            </button>
+            <button
+              id="btn-settings"
+              class="mute-btn"
+              type="button"
+              aria-label="設定與存檔備份"
+              title="設定與存檔備份"
+            >
+              ⚙️
+            </button>
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-item">
+            <div class="stat-label">
+              <span class="stat-name"><span class="stat-ico">🍖</span>飽食</span>
+              <span id="val-hunger" class="stat-num">85</span>
+            </div>
+            <div class="pixel-bar">
+              <div id="bar-hunger" class="pixel-bar-fill bar-hunger" style="width: 85%"></div>
+            </div>
+          </div>
+
+          <div class="stat-item">
+            <div class="stat-label">
+              <span class="stat-name"><span class="stat-ico">💖</span>心情</span>
+              <span id="val-happiness" class="stat-num">85</span>
+            </div>
+            <div class="pixel-bar">
+              <div id="bar-happiness" class="pixel-bar-fill bar-happiness" style="width: 85%"></div>
+            </div>
+          </div>
+
+          <div class="stat-item">
+            <div class="stat-label">
+              <span class="stat-name"><span class="stat-ico">🫧</span>清潔</span>
+              <span id="val-hygiene" class="stat-num">90</span>
+            </div>
+            <div class="pixel-bar">
+              <div id="bar-hygiene" class="pixel-bar-fill bar-hygiene" style="width: 90%"></div>
+            </div>
+          </div>
+
+          <div class="stat-item">
+            <div class="stat-label">
+              <span class="stat-name"><span class="stat-ico">❤️</span>健康</span>
+              <span id="val-health" class="stat-num">100</span>
+            </div>
+            <div class="pixel-bar">
+              <div id="bar-health" class="pixel-bar-fill bar-health" style="width: 100%"></div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- 中央 Phaser 寵物房間容器 -->
+      <main class="stage-wrapper">
+        <div id="game-container" class="game-container"></div>
+        <!-- 即時數值／金幣動態飄字層（原生點陣高解析度，不擋觸控） -->
+        <div id="floating-text-layer" class="floating-text-layer" aria-hidden="true"></div>
+        <div id="toast-bubble" class="toast-bubble hidden" role="status" aria-live="polite"></div>
+
+        <!-- 狗狗撒嬌氣泡（原生高解析度 DOM） -->
+        <div id="attention-bubble" class="attention-bubble hidden" aria-hidden="true">
+          汪！💖
+        </div>
+
+        <!-- 搓泡泡洗澡進度條（原生高解析度 DOM，不擋滑動） -->
+        <div id="bath-hud" class="bath-hud hidden" aria-hidden="true">
+          <div id="bath-hud-label" class="bath-hud-label">🫧 左右滑動搓泡泡 0%</div>
+          <div class="bath-hud-bar">
+            <div id="bath-hud-fill" class="bath-hud-fill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- 孤單安撫 3 秒進度條（原生高解析度 DOM） -->
+        <div id="comfort-hud" class="bath-hud hidden" aria-hidden="true">
+          <div id="comfort-hud-label" class="bath-hud-label">💗 持續按住溫柔安撫 0%</div>
+          <div class="bath-hud-bar">
+            <div id="comfort-hud-fill" class="bath-hud-fill comfort-fill" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <!-- 深夜暖心提醒氣泡（00:30 ~ 05:00） -->
+        <div id="night-whisper" class="night-whisper hidden" aria-hidden="true">
+          這麼晚還沒睡嗎？早點休息喔 🌙（摸摸牠領獎章）
+        </div>
+
+        <!-- 小遊戲原生高解析度 HUD（不擋觸控） -->
+        <div id="minigame-hud" class="minigame-hud hidden">
+          <div class="minigame-hud-bar">
+            <span id="mg-timer" class="mg-timer">⏱ 30s</span>
+            <span id="mg-score" class="mg-score">⭐ 0</span>
+          </div>
+          <div id="mg-hint" class="mg-hint">👈 左右滑動或點按左右半邊接骨頭 👉</div>
+        </div>
+
+        <!-- 小遊戲 30 秒結算視窗（原生 Retina 高解析度） -->
+        <div id="minigame-result" class="minigame-result hidden" role="dialog" aria-modal="true">
+          <div class="mg-result-panel">
+            <div class="mg-result-title">🏆 時間到！結算結果</div>
+            <div class="mg-result-stats">
+              <div class="mg-stat-row">
+                <span>本次得分</span>
+                <strong id="mg-final-score" class="mg-val-score">0 分</strong>
+              </div>
+              <div class="mg-stat-row">
+                <span>獲得金幣</span>
+                <strong id="mg-final-coins" class="mg-val-coin">+0 🪙</strong>
+              </div>
+              <div class="mg-stat-sub">心情 +10　・　飽食 -5</div>
+            </div>
+            <div class="mg-result-actions">
+              <button id="btn-mg-replay" class="mg-action-btn mg-btn-replay" type="button">
+                再玩一次
+              </button>
+              <button id="btn-mg-exit" class="mg-action-btn mg-btn-exit" type="button">
+                返回房間
+              </button>
+            </div>
+          </div>
+        </div>
+        <!-- 戶外散步高解析度 HUD / 事件卡 / 結算卡 -->
+        <div id="outdoor-hud" class="minigame-hud hidden">
+          <div class="minigame-hud-bar">
+            <span class="mg-score">🌳 公園散步中</span>
+            <span id="od-timer" class="mg-timer">⏱ 20s</span>
+          </div>
+        </div>
+
+        <div id="outdoor-event" class="outdoor-event hidden" role="dialog" aria-modal="true">
+          <div class="od-event-panel">
+            <div id="od-event-title" class="od-event-title">✨ 發現寶物</div>
+            <div id="od-event-desc" class="od-event-desc"></div>
+            <button id="btn-od-action" class="mg-action-btn mg-btn-replay od-action-btn" type="button">
+              互動
+            </button>
+          </div>
+        </div>
+
+        <div id="outdoor-result" class="minigame-result hidden" role="dialog" aria-modal="true">
+          <div class="mg-result-panel">
+            <div class="mg-result-title">🌳 散步滿載而歸！</div>
+            <div id="od-result-stats" class="mg-result-stats"></div>
+            <button id="btn-od-home" class="mg-action-btn mg-btn-exit od-action-btn" type="button">
+              🏠 帶狗狗回家
+            </button>
+          </div>
+        </div>
+      </main>
+
+      <!-- 底部像素風互動按鈕區（日常 5 鍵 + 賺金幣 / 散步 / 訓練 / 商店） -->
+      <footer id="controls-dock" class="controls-dock">
+        <div class="controls-main-row">
+          <button class="pixel-btn" data-action="feed" type="button">
+            <img class="btn-pixel-img" src="./icons/btn_feed.png" alt="餵食" />
+            <span class="btn-label">餵食</span>
+          </button>
+
+          <button class="pixel-btn" data-action="clean" type="button">
+            <img class="btn-pixel-img" src="./icons/btn_clean.png" alt="洗澡" />
+            <span class="btn-label">洗澡</span>
+            <span id="poop-badge" class="poop-badge hidden">0</span>
+          </button>
+
+          <button class="pixel-btn" data-action="play" type="button">
+            <img class="btn-pixel-img" src="./icons/btn_play.png" alt="玩耍" />
+            <span class="btn-label">玩耍</span>
+          </button>
+
+          <button class="pixel-btn" data-action="heal" type="button">
+            <img class="btn-pixel-img" src="./icons/btn_heal.png" alt="治療" />
+            <span class="btn-label">治療</span>
+          </button>
+
+          <button id="btn-sleep" class="pixel-btn" data-action="sleep" type="button">
+            <img id="sleep-icon" class="btn-pixel-img" src="./icons/btn_light.png" alt="關燈" />
+            <span class="btn-label" id="sleep-label">關燈</span>
+          </button>
+        </div>
+
+        <div class="controls-sub-row">
+          <button id="btn-minigame" class="pixel-btn pixel-btn-wide btn-minigame" type="button">
+            <img class="btn-pixel-img-sm" src="./icons/btn_game.png" alt="賺金幣" />
+            <span class="btn-label-wide">賺金幣</span>
+          </button>
+
+          <button id="btn-outdoor" class="pixel-btn pixel-btn-wide btn-outdoor" type="button">
+            <img class="btn-pixel-img-sm" src="./icons/btn_walk.png" alt="散步" />
+            <span class="btn-label-wide">散步</span>
+          </button>
+
+          <button id="btn-training" class="pixel-btn pixel-btn-wide btn-training" type="button">
+            <img class="btn-pixel-img-sm" src="./icons/btn_train.png" alt="訓練" />
+            <span class="btn-label-wide">訓練</span>
+          </button>
+
+          <button id="btn-shop" class="pixel-btn pixel-btn-wide btn-shop" type="button">
+            <img class="btn-pixel-img-sm" src="./icons/btn_shop.png" alt="商店" />
+            <span class="btn-label-wide">商店</span>
+          </button>
+        </div>
+      </footer>
+
+      <!-- 半透明像素風才藝訓練與感測器設定彈窗（Training Modal） -->
+      <div id="training-modal" class="shop-modal hidden" role="dialog" aria-modal="true" aria-label="才藝訓練場">
+        <div class="shop-backdrop" id="training-backdrop"></div>
+        <div class="shop-panel">
+          <div class="shop-header">
+            <span class="shop-title">🎓 狗狗才藝訓練場</span>
+            <button id="btn-training-close" class="shop-close-btn" type="button" aria-label="關閉訓練選單">
+              ✕
+            </button>
+          </div>
+
+          <div class="shop-list">
+            <div class="shop-item">
+              <div class="shop-item-icon" aria-hidden="true">🤝</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">
+                  握手（Shake Hands）<span id="skill-pct-shake" class="skill-pct">0%</span>
+                </div>
+                <div class="pixel-bar skill-bar">
+                  <div id="skill-bar-shake" class="pixel-bar-fill bar-health" style="width: 0%"></div>
+                </div>
+                <div class="shop-item-desc">消耗 5🍖・舉起前腳握手維持 2.5 秒</div>
+              </div>
+              <button class="shop-buy-btn" data-train="shake" type="button">訓練</button>
+            </div>
+
+            <div class="shop-item">
+              <div class="shop-item-icon" aria-hidden="true">🪑</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">
+                  坐下（Sit）<span id="skill-pct-sit" class="skill-pct">0%</span>
+                </div>
+                <div class="pixel-bar skill-bar">
+                  <div id="skill-bar-sit" class="pixel-bar-fill bar-hygiene" style="width: 0%"></div>
+                </div>
+                <div class="shop-item-desc">消耗 5🍖・熟練 +15%、心情 +5</div>
+              </div>
+              <button class="shop-buy-btn" data-train="sit" type="button">訓練</button>
+            </div>
+
+            <div class="shop-item">
+              <div class="shop-item-icon" aria-hidden="true">🌀</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">
+                  轉圈圈（Spin）<span id="skill-pct-spin" class="skill-pct">0%</span>
+                </div>
+                <div class="pixel-bar skill-bar">
+                  <div id="skill-bar-spin" class="pixel-bar-fill bar-happiness" style="width: 0%"></div>
+                </div>
+                <div class="shop-item-desc">消耗 5🍖・滿級自主表演可賺 +10🪙</div>
+              </div>
+              <button class="shop-buy-btn" data-train="spin" type="button">訓練</button>
+            </div>
+
+            <div class="shop-item">
+              <div class="shop-item-icon" aria-hidden="true">🎭</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">
+                  裝死（Play Dead）<span id="skill-pct-playDead" class="skill-pct">0%</span>
+                </div>
+                <div class="pixel-bar skill-bar">
+                  <div id="skill-bar-playDead" class="pixel-bar-fill bar-hunger" style="width: 0%"></div>
+                </div>
+                <div class="shop-item-desc">消耗 5🍖・趴地 2.5 秒再跳起賣萌</div>
+              </div>
+              <button class="shop-buy-btn" data-train="playDead" type="button">訓練</button>
+            </div>
+          </div>
+
+          <div class="shop-footer training-footer">
+            <span id="night-badge-status" class="shop-buff-status">🌙 熬夜獎章：尚未獲得</span>
+            <button id="btn-enable-shake" class="shake-perm-btn" type="button">
+              📱 啟用搖一搖
+            </button>
+          </div>
+          <div class="training-tip">💡 小秘訣：搖晃手機（或雙擊房間空白處）可幫狗狗甩毛，每天前 3 次有機會甩出金幣！</div>
+        </div>
+      </div>
+
+      <!-- 半透明像素風多分類寵物雜貨店彈窗（Shop Modal） -->
+      <div id="shop-modal" class="shop-modal hidden" role="dialog" aria-modal="true" aria-label="寵物雜貨店">
+        <div class="shop-backdrop" id="shop-backdrop"></div>
+        <div class="shop-panel">
+          <div class="shop-header">
+            <span class="shop-title">🛒 寵物雜貨店</span>
+            <button id="btn-shop-close" class="shop-close-btn" type="button" aria-label="關閉商店">
+              ✕
+            </button>
+          </div>
+
+          <!-- 4 分頁標籤 -->
+          <div class="shop-tabs" role="tablist">
+            <button class="shop-tab is-active" data-tab="food" type="button" role="tab">
+              🍖 美食
+            </button>
+            <button class="shop-tab" data-tab="care" type="button" role="tab">
+              🧴 護理
+            </button>
+            <button class="shop-tab" data-tab="legendary" type="button" role="tab">
+              🏆 傳奇
+            </button>
+            <button class="shop-tab" data-tab="bed" type="button" role="tab">
+              🏠 小窩
+            </button>
+          </div>
+
+          <!-- 分頁 1：美食點心 -->
+          <div id="tab-panel-food" class="shop-list" data-panel="food">
+            <div class="shop-item">
+              <div class="shop-item-icon" aria-hidden="true">🦴</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">潔牙骨</div>
+                <div class="shop-item-desc">飽食 +15、清潔 +10（順便顧口腔）</div>
+                <button id="btn-use-dentalBone" class="shop-use-btn hidden" data-use="dentalBone" type="button">
+                  使用背包 (×0)
+                </button>
+              </div>
+              <button id="btn-buy-dentalBone" class="shop-buy-btn" data-buy="dentalBone" type="button">
+                🪙 15
+              </button>
+            </div>
+
+            <div class="shop-item">
+              <div class="shop-item-icon" aria-hidden="true">🥩</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">頂級戰斧牛排</div>
+                <div class="shop-item-desc">飽食 +60、心情 +25（超滿足大餐）</div>
+                <button id="btn-use-steak" class="shop-use-btn hidden" data-use="steak" type="button">
+                  使用背包 (×0)
+                </button>
+              </div>
+              <button id="btn-buy-steak" class="shop-buy-btn" data-buy="steak" type="button">
+                🪙 45
+              </button>
+            </div>
+
+            <div class="shop-item">
+              <div class="shop-item-icon icon-cake" aria-hidden="true">🎂</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">豪華寵物蛋糕</div>
+                <div class="shop-item-desc">飽食／心情／健康全 +40＋滿屏愛心</div>
+                <button id="btn-use-cake" class="shop-use-btn hidden" data-use="cake" type="button">
+                  使用背包 (×0)
+                </button>
+              </div>
+              <button id="btn-buy-cake" class="shop-buy-btn" data-buy="cake" type="button">
+                🪙 80
+              </button>
+            </div>
+          </div>
+
+          <!-- 分頁 2：日常護理 -->
+          <div id="tab-panel-care" class="shop-list hidden" data-panel="care">
+            <div class="shop-item">
+              <div class="shop-item-icon" aria-hidden="true">🫧</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">香氛泡泡浴球</div>
+                <div class="shop-item-desc">清潔補滿 100，2 小時內變髒速度減半</div>
+                <button id="btn-use-bathBomb" class="shop-use-btn hidden" data-use="bathBomb" type="button">
+                  使用背包 (×0)
+                </button>
+              </div>
+              <button id="btn-buy-bathBomb" class="shop-buy-btn" data-buy="bathBomb" type="button">
+                🪙 25
+              </button>
+            </div>
+
+            <div class="shop-item">
+              <div class="shop-item-icon" aria-hidden="true">⚡</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">活力能量飲</div>
+                <div class="shop-item-desc">睡夢中可立刻喚醒，體力與健康 +30</div>
+                <button id="btn-use-energyDrink" class="shop-use-btn hidden" data-use="energyDrink" type="button">
+                  使用背包 (×0)
+                </button>
+              </div>
+              <button id="btn-buy-energyDrink" class="shop-buy-btn" data-buy="energyDrink" type="button">
+                🪙 35
+              </button>
+            </div>
+
+            <div class="shop-item">
+              <div class="shop-item-icon" aria-hidden="true">💊</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">特效營養劑</div>
+                <div class="shop-item-desc">健康補滿 100，立即解除生病與虛弱</div>
+                <button id="btn-use-medicine" class="shop-use-btn hidden" data-use="medicine" type="button">
+                  使用背包 (×0)
+                </button>
+              </div>
+              <button id="btn-buy-medicine" class="shop-buy-btn" data-buy="medicine" type="button">
+                🪙 60
+              </button>
+            </div>
+          </div>
+
+          <!-- 分頁 3：傳奇玩具 -->
+          <div id="tab-panel-legendary" class="shop-list hidden" data-panel="legendary">
+            <div id="shop-card-squeakyToy" class="shop-item">
+              <div class="shop-item-icon" aria-hidden="true">🧸</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">啾啾骨頭玩具</div>
+                <div class="shop-item-desc">永久解鎖！摸頭額外 +2 心情＋啾啾聲</div>
+              </div>
+              <button id="btn-buy-squeakyToy" class="shop-buy-btn" data-buy="squeakyToy" type="button">
+                🪙 100
+              </button>
+            </div>
+
+            <div id="shop-card-robotVacuum" class="shop-item">
+              <div class="shop-item-icon" aria-hidden="true">🧹</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">自動掃地機器人</div>
+                <div id="desc-robotVacuum" class="shop-item-desc">
+                  大便超 10 分鐘自動清理（每 3 次需 10🪙 充電）
+                </div>
+              </div>
+              <button id="btn-buy-robotVacuum" class="shop-buy-btn" data-buy="robotVacuum" type="button">
+                🪙 250
+              </button>
+            </div>
+
+            <div id="shop-card-goldenBall" class="shop-item">
+              <div id="icon-goldenBall" class="shop-item-icon icon-golden-ball" aria-hidden="true">🔒</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">傳說彈力黃金球</div>
+                <div class="shop-item-desc">玩耍變金球尾跡、補滿心情＋撿 5~15 🪙</div>
+                <div id="golden-req-box" class="golden-req-box"></div>
+              </div>
+              <button id="btn-buy-goldenBall" class="shop-buy-btn" data-buy="goldenBall" type="button">
+                🔒 500
+              </button>
+            </div>
+          </div>
+
+          <!-- 分頁 4：🏠 小窩升級 -->
+          <div id="tab-panel-bed" class="shop-list hidden" data-panel="bed">
+            <div class="shop-item">
+              <div class="shop-item-icon" aria-hidden="true">📦</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">瓦楞紙箱小窩</div>
+                <div class="shop-item-desc">溫暖小毛巾紙箱・基礎睡眠恢復 (1x)</div>
+              </div>
+              <button id="btn-bed-cardboard" class="shop-buy-btn" data-bed="cardboard" type="button">
+                使用中 ✓
+              </button>
+            </div>
+
+            <div class="shop-item">
+              <div class="shop-item-icon" aria-hidden="true">🛋️</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">加厚絨毛骨頭軟墊</div>
+                <div class="shop-item-desc">睡眠體力與心情恢復 1.25x</div>
+              </div>
+              <button id="btn-bed-cushion" class="shop-buy-btn" data-bed="cushion" type="button">
+                120 🪙
+              </button>
+            </div>
+
+            <div class="shop-item">
+              <div class="shop-item-icon" aria-hidden="true">🏡</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">經典紅頂木頭狗屋</div>
+                <div class="shop-item-desc">睡眠恢復 1.5x・日常心情下降減緩</div>
+              </div>
+              <button id="btn-bed-woodhouse" class="shop-buy-btn" data-bed="woodhouse" type="button">
+                280 🪙
+              </button>
+            </div>
+
+            <div class="shop-item">
+              <div class="shop-item-icon icon-golden-ball" aria-hidden="true">🏰</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">皇家黃金狗城堡</div>
+                <div class="shop-item-desc">睡眠恢復 2x・每次睡醒 +5~10 🪙 好夢金幣</div>
+              </div>
+              <button id="btn-bed-castle" class="shop-buy-btn" data-bed="castle" type="button">
+                600 🪙
+              </button>
+            </div>
+          </div>
+
+          <!-- 底部持有金幣列 -->
+          <div class="shop-footer">
+            <span id="shop-buff-status" class="shop-buff-status"></span>
+            <span id="shop-coins" class="coin-badge">🪙 50</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 今日小目標彈窗（Daily Tasks Modal） -->
+      <div id="tasks-modal" class="shop-modal hidden" role="dialog" aria-modal="true" aria-label="今日小目標">
+        <div class="shop-backdrop" id="tasks-backdrop"></div>
+        <div class="shop-panel">
+          <div class="shop-header">
+            <span class="shop-title">📜 今日小目標</span>
+            <button id="btn-tasks-close" class="shop-close-btn" type="button" aria-label="關閉任務視窗">
+              ✕
+            </button>
+          </div>
+
+          <div class="shop-list">
+            <div class="shop-item">
+              <div class="shop-item-icon" aria-hidden="true">🍖</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">餵食 1 次</div>
+                <div id="task-prog-feed" class="shop-item-desc">進度：0 / 1</div>
+              </div>
+              <button id="btn-claim-feed" class="shop-buy-btn" data-claim-task="feed" type="button">
+                領 15 🪙
+              </button>
+            </div>
+
+            <div class="shop-item">
+              <div class="shop-item-icon" aria-hidden="true">🐾</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">摸頭 3 次</div>
+                <div id="task-prog-pet" class="shop-item-desc">進度：0 / 3</div>
+              </div>
+              <button id="btn-claim-pet" class="shop-buy-btn" data-claim-task="pet" type="button">
+                領 15 🪙
+              </button>
+            </div>
+
+            <div class="shop-item">
+              <div class="shop-item-icon" aria-hidden="true">🌳</div>
+              <div class="shop-item-info">
+                <div class="shop-item-name">外出散步 1 次</div>
+                <div id="task-prog-walk" class="shop-item-desc">進度：0 / 1</div>
+              </div>
+              <button id="btn-claim-walk" class="shop-buy-btn" data-claim-task="walk" type="button">
+                領 15 🪙
+              </button>
+            </div>
+          </div>
+
+          <div class="shop-footer">
+            <span id="task-all-desc" class="shop-buff-status">全部完成額外領 +30 🪙</span>
+            <button id="btn-claim-all" class="shop-buy-btn" data-claim-task="all" type="button">
+              全勤 30 🪙
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 設定與存檔備份彈窗（Settings & Backup Modal） -->
+      <div id="settings-modal" class="shop-modal hidden" role="dialog" aria-modal="true" aria-label="設定與存檔備份">
+        <div class="shop-backdrop" id="settings-backdrop"></div>
+        <div class="shop-panel">
+          <div class="shop-header">
+            <span class="shop-title">⚙️ 設定與存檔備份</span>
+            <button id="btn-settings-close" class="shop-close-btn" type="button" aria-label="關閉設定視窗">
+              ✕
+            </button>
+          </div>
+
+          <div class="backup-section">
+            <div class="backup-desc">
+              將目前進度轉為 Base64 存檔碼，方便跨手機或清除快取前備份還原：
+            </div>
+            <textarea
+              id="save-code-input"
+              class="save-code-box"
+              rows="4"
+              placeholder="點「匯出存檔碼」產生備份，或在此貼上存檔碼進行匯入..."
+            ></textarea>
+            <div class="backup-actions">
+              <button id="btn-export-save" class="shop-buy-btn backup-btn" type="button">
+                📤 匯出存檔碼
+              </button>
+              <button id="btn-import-save" class="shop-buy-btn is-equip backup-btn" type="button">
+                📥 匯入存檔碼
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- PWA 新版本更新提示條 -->
+      <button id="pwa-update-banner" class="pwa-update-banner hidden" type="button">
+        ✨ 發現新版本，點擊立即更新
+      </button>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
