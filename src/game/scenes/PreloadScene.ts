@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { GAME_HEIGHT, GAME_WIDTH } from '../config';
+import { bindResponsiveCamera, GAME_HEIGHT, GAME_WIDTH } from '../config';
 import { registerTransparentSpriteSheet } from '../../utils/SpriteProcessor';
 
 /**
@@ -14,6 +14,7 @@ export class PreloadScene extends Phaser.Scene {
   }
 
   preload(): void {
+    bindResponsiveCamera(this);
     const cx = GAME_WIDTH / 2;
     const cy = GAME_HEIGHT / 2;
 

@@ -9,7 +9,7 @@ import type {
   SkillId,
   ThoughtType
 } from '../../types/pet';
-import { GAME_HEIGHT, GAME_WIDTH } from '../config';
+import { bindResponsiveCamera, GAME_HEIGHT, GAME_WIDTH } from '../config';
 import { DayNightSystem } from '../systems/DayNightSystem';
 
 /**
@@ -81,6 +81,7 @@ export class RoomScene extends Phaser.Scene {
   private onlinePoopTimer?: Phaser.Time.TimerEvent;
   private postFeedPoopTimer?: Phaser.Time.TimerEvent;
   private stinkTimer?: Phaser.Time.TimerEvent;
+  private lastOnlinePoopAt = 0;
 
   // 滑動擦拭洗澡（搓泡泡）模式
   private isBathingMode = false;
@@ -123,6 +124,7 @@ export class RoomScene extends Phaser.Scene {
   }
 
   create(): void {
+    bindResponsiveCamera(this);
     this.petManager = this.registry.get('petManager') as PetManager;
     this.soundManager = this.registry.get('soundManager') as SoundManager | undefined;
     this.onToast = this.registry.get('onToast') as ((msg: string) => void) | undefined;
@@ -177,6 +179,7 @@ export class RoomScene extends Phaser.Scene {
     this.game.events.on('shake-pet', this.handleShakePet, this);
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.soundManager?.stopSnoreLoop();
       this.cleanupAllTimers();
       this.unsubscribe?.();
       this.dayNightSystem.destroy();
@@ -261,6 +264,7 @@ export class RoomScene extends Phaser.Scene {
   }
 
   private handleStartMiniGame(): void {
+    this.soundManager?.stopSnoreLoop();
     this.exitBathMode(false);
     this.stopHoldPetting();
     this.clearAttentionBubble();
@@ -269,6 +273,7 @@ export class RoomScene extends Phaser.Scene {
   }
 
   private handleStartOutdoor(): void {
+    this.soundManager?.stopSnoreLoop();
     this.exitBathMode(false);
     this.stopHoldPetting();
     this.clearAttentionBubble();
@@ -359,6 +364,7 @@ export class RoomScene extends Phaser.Scene {
 
   /** 購買新小窩時的彩色星星粒子慶祝特效 */
   private playBedCelebration(): void {
+    this.soundManager?.playHappyBark();
     const colors = [0xffe680, 0xff6b9d, 0x48dbfb, 0x7bed9f, 0xff9f43];
     for (let i = 0; i < 12; i++) {
       const fx = this.add
@@ -514,25 +520,31 @@ export class RoomScene extends Phaser.Scene {
   private handleThoughtBubbleClick(type: ThoughtType): void {
     switch (type) {
       case 'sick':
+        this.soundManager?.playGrowl();
         this.onToast?.('💉 狗狗生病求救中！快點下方「治療」或到商店買特效營養劑');
         break;
       case 'lonely':
+        this.soundManager?.playWhine();
         this.onToast?.('😢 狗狗好孤單…請按住牠不放、溫柔撫摸 3 秒安撫牠吧！');
         break;
       case 'dirty':
+        this.soundManager?.playGrowl();
         this.onToast?.('🧼 環境太髒或該洗澡了！點擊地板大便或按「洗澡」搓泡泡吧');
         break;
       case 'hungry':
+        this.soundManager?.playWhine();
         this.onToast?.('🍖 肚子咕嚕咕嚕叫了！快點下方「餵食」或買戰斧牛排');
         break;
       case 'sleepy':
         this.onToast?.('🌙 狗狗想睡覺囉！點下方「關燈」讓牠回小窩睡個好覺吧');
         break;
       case 'walk':
+        this.soundManager?.playWhine();
         this.onToast?.('🌳 狗狗好無聊想出門！馬上帶牠去公園散步吧！');
         this.game.events.emit('request-outdoor');
         break;
       case 'happy':
+        this.soundManager?.playHappyBark();
         this.onToast?.('💖 狗狗現在超級幸福滿足喔！');
         break;
       default:
@@ -554,8 +566,8 @@ export class RoomScene extends Phaser.Scene {
   private setupPetAndSceneInput(): void {
     this.petSprite.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (this.isBathingMode) {
-        this.lastScrubX = pointer.x;
-        this.lastScrubY = pointer.y;
+        this.lastScrubX = pointer.worldX;
+        this.lastScrubY = pointer.worldY;
         return;
       }
       if (this.isPlayingAction || this.isPoopSequence) return;
@@ -584,8 +596,8 @@ export class RoomScene extends Phaser.Scene {
         }
       }
       if (this.isBathingMode) {
-        this.lastScrubX = pointer.x;
-        this.lastScrubY = pointer.y;
+        this.lastScrubX = pointer.worldX;
+        this.lastScrubY = pointer.worldY;
       }
     });
 
@@ -639,6 +651,7 @@ export class RoomScene extends Phaser.Scene {
     if (isLonely) {
       // 孤單安撫模式：持續按住 3 秒累積至 100% 解除孤單
       this.comfortElapsedMs = 0;
+      this.soundManager?.playWhine();
       this.game.events.emit('comfort-hud', { active: true, progress: 0 });
       this.comfortTimer?.remove();
       this.comfortTimer = this.time.addEvent({
@@ -669,6 +682,7 @@ export class RoomScene extends Phaser.Scene {
       if (!this.isHoldPetting || !this.scene.isActive()) return;
       this.isBellyRubbing = true;
       this.setPetVisual('pet_extra', 1);
+      this.soundManager?.playWhine();
       this.holdRockTween?.stop();
       this.holdRockTween = this.tweens.add({
         targets: this.petSprite,
@@ -686,7 +700,9 @@ export class RoomScene extends Phaser.Scene {
       const res = this.petManager.petHoldTick(this.isBellyRubbing);
       if (res.success) {
         this.onToast?.(res.message);
-        if (this.petManager.hasSqueakyToy()) {
+        if (this.isBellyRubbing) {
+          this.soundManager?.playWhine();
+        } else if (this.petManager.hasSqueakyToy()) {
           this.soundManager?.playSqueak();
         } else {
           this.soundManager?.playHappy();
@@ -729,6 +745,7 @@ export class RoomScene extends Phaser.Scene {
     const res = this.petManager.finishComfort();
     this.onToast?.(res.message);
     this.soundManager?.playHeal();
+    this.soundManager?.playHappyBark();
 
     // 完成孤單安撫瞬間：開心地翻肚肚撒嬌（pet_extra Frame 1）扭動 + 滿天愛心
     this.isPlayingAction = true;
@@ -925,7 +942,7 @@ export class RoomScene extends Phaser.Scene {
     this.applyMoodAnimation('normal', false);
 
     this.game.events.emit('attention-bubble', true);
-    this.soundManager?.playHappy();
+    this.soundManager?.playBark();
 
     // 撒嬌等待 5.5 秒，沒點到就自然結束繼續自由活動
     this.attentionExpireTimer = this.time.delayedCall(5500, () => {
@@ -944,12 +961,18 @@ export class RoomScene extends Phaser.Scene {
   // ==================== 擬真在線大便與臭氣粒子 ====================
 
   private startOnlinePoopAndStinkLoops(): void {
-    // 在線每 3 分鐘檢查一次是否觸發擬真上廁所表演
+    // 在線每 12 分鐘檢查一次（55% 機率），避免在線遊玩時過度頻繁大便
     this.onlinePoopTimer = this.time.addEvent({
-      delay: 180000,
+      delay: 720000,
       loop: true,
       callback: () => {
-        if (this.canWander() && this.petManager.getState().poops.length < 3) {
+        const cooledDown = Date.now() - this.lastOnlinePoopAt >= 240000;
+        if (
+          cooledDown &&
+          this.canWander() &&
+          this.petManager.getState().poops.length < 3 &&
+          Math.random() < 0.55
+        ) {
           this.triggerLivePoopSequence();
         }
       }
@@ -968,12 +991,16 @@ export class RoomScene extends Phaser.Scene {
     });
   }
 
-  /** 餵食後排程一段消化時間，擬真觸發上廁所預告 */
+  /** 餵食後排程一段消化時間（45% 機率、45~75 秒後且有 4 分鐘冷卻），擬真觸發上廁所預告 */
   private schedulePostFeedPoop(): void {
     this.postFeedPoopTimer?.remove();
-    const delay = Phaser.Math.Between(14000, 22000);
+    if (Date.now() - this.lastOnlinePoopAt < 240000) return;
+    if (Math.random() > 0.45) return;
+
+    const delay = Phaser.Math.Between(45000, 75000);
     this.postFeedPoopTimer = this.time.delayedCall(delay, () => {
-      if (this.canWander() && this.petManager.getState().poops.length < 3) {
+      const cooledDown = Date.now() - this.lastOnlinePoopAt >= 240000;
+      if (cooledDown && this.canWander() && this.petManager.getState().poops.length < 3) {
         this.triggerLivePoopSequence();
       }
     });
@@ -1018,6 +1045,7 @@ export class RoomScene extends Phaser.Scene {
 
       const created = this.petManager.spawnPoopAt(rx, ry);
       if (created) {
+        this.lastOnlinePoopAt = Date.now();
         this.soundManager?.playPoop();
         this.onToast?.('💩 噗～狗狗上廁所了！直接點大便可以鏟除喔');
       }
@@ -1099,23 +1127,26 @@ export class RoomScene extends Phaser.Scene {
 
     // 通知外部原生高解析度 DOM 顯示洗澡進度條
     this.game.events.emit('bath-hud', { active: true, progress: 0 });
+    this.soundManager?.playBark();
   }
 
   private handleBathScrubMove(pointer: Phaser.Input.Pointer): void {
     if (!this.bathSponge) return;
 
-    const sx = Phaser.Math.Clamp(pointer.x, this.petSprite.x - 86, this.petSprite.x + 86);
-    const sy = Phaser.Math.Clamp(pointer.y, this.petSprite.y - 120, this.petSprite.y - 10);
+    const px = pointer.worldX;
+    const py = pointer.worldY;
+    const sx = Phaser.Math.Clamp(px, this.petSprite.x - 86, this.petSprite.x + 86);
+    const sy = Phaser.Math.Clamp(py, this.petSprite.y - 120, this.petSprite.y - 10);
     this.bathSponge.setPosition(sx, sy);
 
-    const dist = Math.hypot(pointer.x - this.lastScrubX, pointer.y - this.lastScrubY);
-    this.lastScrubX = pointer.x;
-    this.lastScrubY = pointer.y;
+    const dist = Math.hypot(px - this.lastScrubX, py - this.lastScrubY);
+    this.lastScrubX = px;
+    this.lastScrubY = py;
 
     const nearDog =
-      Math.abs(pointer.x - this.petSprite.x) < 96 &&
-      pointer.y > this.petSprite.y - 135 &&
-      pointer.y < this.petSprite.y + 15;
+      Math.abs(px - this.petSprite.x) < 96 &&
+      py > this.petSprite.y - 135 &&
+      py < this.petSprite.y + 15;
 
     if (!nearDog || dist < 4) return;
 
@@ -1143,6 +1174,7 @@ export class RoomScene extends Phaser.Scene {
 
     if (completed) {
       this.soundManager?.playClean();
+      this.soundManager?.playHappyBark();
       const res = this.petManager.finishScrubBath();
       this.onToast?.(res.message);
       this.onFloatingText?.(
@@ -1181,15 +1213,27 @@ export class RoomScene extends Phaser.Scene {
   }
 
   private syncSceneWithState(state: PetState, mood: PetMoodState): void {
-    if (
-      this.previousMood !== null &&
-      this.previousMood !== mood &&
-      (mood === 'sick' || mood === 'sad')
-    ) {
-      this.soundManager?.playAlert();
+    if (this.previousMood !== null && this.previousMood !== mood) {
+      if (mood === 'sick') {
+        this.soundManager?.playGrowl();
+      } else if (mood === 'sad') {
+        const isTooDirty = state.poops.length >= 2 || state.hygiene < 30;
+        if (isTooDirty) {
+          this.soundManager?.playGrowl();
+        } else {
+          this.soundManager?.playWhine();
+        }
+      }
     }
     this.previousMood = mood;
     this.currentMood = mood;
+
+    // 依睡眠狀態與目前裝備小窩同步打呼排程（含重開 App 原本就在睡覺、睡眠中切換／購買新小窩）
+    if (mood === 'sleeping' && !this.isWalkingToBed) {
+      this.soundManager?.startSnoreLoop(state.currentBed);
+    } else if (mood !== 'sleeping') {
+      this.soundManager?.stopSnoreLoop();
+    }
 
     // 依目前裝備款式即時重繪房間小窩
     if (state.currentBed !== this.renderedBedType) {
@@ -1268,6 +1312,7 @@ export class RoomScene extends Phaser.Scene {
           const res = this.petManager.cleanSinglePoop(poop.id);
           if (res.success) {
             this.soundManager?.playClean();
+            this.soundManager?.playBark();
             this.onToast?.(res.message);
             this.spawnHeartBurst(px, py - 18, 2);
             this.onFloatingText?.('+12 清潔', 'good', px / GAME_WIDTH, (py - 18) / GAME_HEIGHT);
@@ -1432,12 +1477,16 @@ export class RoomScene extends Phaser.Scene {
         this.walkTo(spot.x, spot.y, () => {
           this.isWalkingToBed = false;
           if (!this.scene.isActive()) return;
+          const bedTier = this.petManager.getState().currentBed;
           this.dayNightSystem.setLightsOff(true);
           this.applyMoodAnimation('sleeping', false);
+          this.soundManager?.playGoodnight(bedTier);
+          this.soundManager?.startSnoreLoop(bedTier);
         });
       } else {
-        // 開燈醒來：從小窩站起並伸懶腰，再恢復自由走動
+        // 開燈醒來：立刻停止打呼，從小窩站起並伸懶腰，再恢復自由走動
         this.isWalkingToBed = false;
+        this.soundManager?.stopSnoreLoop();
         this.dayNightSystem.setLightsOff(false);
         this.playWakeUpStretch();
       }
@@ -1478,11 +1527,13 @@ export class RoomScene extends Phaser.Scene {
 
   /** 睡醒時從小窩站起並伸懶腰（微幅拉長 ScaleY），再走回房間活動 */
   private playWakeUpStretch(): void {
+    this.soundManager?.stopSnoreLoop();
     this.isPlayingAction = true;
     this.stopAllPetTweens();
     this.petSprite.anims.stop();
     this.petSprite.setFrame(1);
     this.petSprite.setFlipX(false);
+    this.soundManager?.playBark();
 
     this.tweens.add({
       targets: this.petSprite,
@@ -1529,6 +1580,7 @@ export class RoomScene extends Phaser.Scene {
       const res = this.petManager.claimTrickTip(skill);
       this.onToast?.(res.message);
       this.soundManager?.playClean();
+      this.soundManager?.playHappyBark();
       this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 110, 5);
       this.onFloatingText?.(
         '+10 🪙',
@@ -1542,7 +1594,7 @@ export class RoomScene extends Phaser.Scene {
     // 3. 孤單時提示需要「按住 3 秒」安撫
     if (this.petManager.getState().isLonely) {
       this.onToast?.('😢 狗狗好孤單…請按住狗狗不放持續撫摸 3 秒安撫牠！');
-      this.soundManager?.playAlert();
+      this.soundManager?.playWhine();
       return;
     }
 
@@ -1560,10 +1612,13 @@ export class RoomScene extends Phaser.Scene {
       )
     );
 
-    if (this.petManager.hasSqueakyToy()) {
+    if (wasSeeking) {
+      this.soundManager?.playHappyBark();
+    } else if (this.petManager.hasSqueakyToy()) {
       this.soundManager?.playSqueak();
+      this.soundManager?.playBark();
     } else {
-      this.soundManager?.playHappy();
+      this.soundManager?.playBark();
     }
 
     this.tweens.add({
@@ -1616,7 +1671,7 @@ export class RoomScene extends Phaser.Scene {
     if (skillId === 'shake') {
       // 握手（Shake Hands）：顯示 pet_extra Frame 0 舉手握手維持 2.5 秒 + 星星氣泡
       this.setPetVisual('pet_extra', 0);
-      this.soundManager?.playHappy();
+      this.soundManager?.playHappyBark();
       this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 114, 3);
       this.tweens.add({
         targets: this.petSprite,
@@ -1633,14 +1688,14 @@ export class RoomScene extends Phaser.Scene {
       this.time.delayedCall(320, () => {
         if (!this.scene.isActive()) return;
         this.setPetVisual('pet', 2);
-        this.soundManager?.playHappy();
+        this.soundManager?.playHappyBark();
         this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 108, 2);
         this.time.delayedCall(2000, () => finish());
       });
     } else if (skillId === 'spin') {
       // 轉圈圈：連續快速切換 setFlipX 4 次搭配小跳躍 Tween
       this.setPetVisual('pet', 1);
-      this.soundManager?.playHappy();
+      this.soundManager?.playHappyBark();
       let flips = 0;
       const baseY = this.petSprite.y;
       this.time.addEvent({
@@ -1669,7 +1724,7 @@ export class RoomScene extends Phaser.Scene {
       this.time.delayedCall(2500, () => {
         if (!this.scene.isActive()) return;
         this.setPetVisual('pet', 1);
-        this.soundManager?.playHappy();
+        this.soundManager?.playHappyBark();
         const baseY = this.petSprite.y;
         this.tweens.add({
           targets: this.petSprite,
@@ -1698,7 +1753,7 @@ export class RoomScene extends Phaser.Scene {
       this.petSprite.anims.stop();
       this.petSprite.setFrame(0); // 短暫睜眼看向玩家
       this.game.events.emit('night-whisper', true);
-      this.soundManager?.playHappy();
+      this.soundManager?.playWhine();
 
       this.nightWhisperTimer = this.time.delayedCall(8000, () => {
         this.isNightWhisperActive = false;
@@ -1725,6 +1780,11 @@ export class RoomScene extends Phaser.Scene {
     this.petSprite.anims.stop();
     this.petSprite.setFrame(1);
     this.soundManager?.playClean();
+    if (res.bonusCoins && res.bonusCoins > 0) {
+      this.soundManager?.playHappyBark();
+    } else {
+      this.soundManager?.playBark();
+    }
 
     const originX = this.petSprite.x;
     // 快速左右晃動模擬甩毛
@@ -1781,7 +1841,7 @@ export class RoomScene extends Phaser.Scene {
     this.time.delayedCall(900, () => {
       if (!this.scene.isActive()) return;
       this.petSprite.setFrame(3);
-      this.soundManager?.playFeed();
+      this.soundManager?.playChew();
       this.spawnHeartBurst(this.basePetX, this.basePetY - 110, 3);
 
       this.tweens.add({
@@ -1818,7 +1878,7 @@ export class RoomScene extends Phaser.Scene {
     this.petSprite.setPosition(this.basePetX, this.basePetY);
     this.petShadow.setPosition(this.basePetX, this.basePetY - 5);
     this.petSprite.setFrame(3);
-    this.soundManager?.playHappy();
+    this.soundManager?.playBark();
 
     const hasGoldenBall = this.petManager.hasGoldenBall();
     const ball = this.add
@@ -1978,7 +2038,7 @@ export class RoomScene extends Phaser.Scene {
     this.petSprite.setPosition(this.basePetX, this.basePetY);
     this.petShadow.setPosition(this.basePetX, this.basePetY - 5);
     this.petSprite.setFrame(3);
-    this.soundManager?.playFeed();
+    this.soundManager?.playChew();
 
     this.tweens.add({
       targets: this.petSprite,
@@ -1992,7 +2052,8 @@ export class RoomScene extends Phaser.Scene {
     for (let wave = 0; wave < 3; wave++) {
       this.time.delayedCall(wave * 420, () => {
         if (!this.scene.isActive()) return;
-        if (wave > 0) this.soundManager?.playHappy();
+        if (wave === 1) this.soundManager?.playHappyBark();
+        else if (wave > 1) this.soundManager?.playHappy();
         for (let i = 0; i < 8; i++) {
           const sx = 24 + Math.random() * (GAME_WIDTH - 48);
           const sy = 90 + Math.random() * 260;

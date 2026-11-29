@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import type { PetManager } from '../core/PetManager';
-import { GAME_HEIGHT, GAME_WIDTH } from '../game/config';
+import { bindResponsiveCamera, GAME_HEIGHT, GAME_WIDTH } from '../game/config';
 import type { SoundManager } from '../managers/SoundManager';
 import type { OutdoorSummary } from '../types/pet';
 
@@ -58,6 +58,7 @@ export class OutdoorScene extends Phaser.Scene {
   }
 
   create(): void {
+    bindResponsiveCamera(this);
     this.petManager = this.registry.get('petManager') as PetManager;
     this.soundManager = this.registry.get('soundManager') as SoundManager | undefined;
 
@@ -96,6 +97,8 @@ export class OutdoorScene extends Phaser.Scene {
       .setDepth(20);
 
     this.startRunningAnim();
+    // 出門散步興奮短吠
+    this.soundManager?.playBark();
 
     // 3. 點擊畫面也能互動（追蝴蝶跳躍等）
     this.input.on('pointerdown', () => {
@@ -169,50 +172,53 @@ export class OutdoorScene extends Phaser.Scene {
     const isDusk = hour >= 17 && hour < 19;
 
     const g = this.add.graphics().setDepth(0);
+    const padX = 240;
+    const padY = 240;
+    const fullW = GAME_WIDTH + padX * 2;
 
     if (isDay) {
       // 白天：清澈藍天
       g.fillStyle(0x5eb8ff, 1);
-      g.fillRect(0, 0, GAME_WIDTH, 140);
+      g.fillRect(-padX, -padY, fullW, 140 + padY);
       g.fillStyle(0x8cd0ff, 1);
-      g.fillRect(0, 140, GAME_WIDTH, 120);
+      g.fillRect(-padX, 140, fullW, 120);
       g.fillStyle(0xc4ebff, 1);
-      g.fillRect(0, 260, GAME_WIDTH, 70);
+      g.fillRect(-padX, 260, fullW, 70);
       // 遠山與草地
       g.fillStyle(0x63c778, 1);
-      g.fillRoundedRect(-30, 270, 210, 80, 36);
-      g.fillRoundedRect(130, 258, 260, 90, 40);
+      g.fillRoundedRect(-180, 270, 360, 80, 36);
+      g.fillRoundedRect(130, 258, 420, 90, 40);
       g.fillStyle(0x47b362, 1);
-      g.fillRect(0, 318, GAME_WIDTH, GAME_HEIGHT - 318);
+      g.fillRect(-padX, 318, fullW, GAME_HEIGHT - 318 + padY);
       g.fillStyle(0x3a9952, 1);
-      g.fillRect(0, 318, GAME_WIDTH, 6);
+      g.fillRect(-padX, 318, fullW, 6);
     } else if (isDusk) {
       // 黃昏：浪漫橘紅晚霞
       g.fillStyle(0x5c427a, 1);
-      g.fillRect(0, 0, GAME_WIDTH, 95);
+      g.fillRect(-padX, -padY, fullW, 95 + padY);
       g.fillStyle(0xc25468, 1);
-      g.fillRect(0, 95, GAME_WIDTH, 85);
+      g.fillRect(-padX, 95, fullW, 85);
       g.fillStyle(0xf27d52, 1);
-      g.fillRect(0, 180, GAME_WIDTH, 80);
+      g.fillRect(-padX, 180, fullW, 80);
       g.fillStyle(0xffc36b, 1);
-      g.fillRect(0, 260, GAME_WIDTH, 70);
+      g.fillRect(-padX, 260, fullW, 70);
       // 夕陽落日
       g.fillStyle(0xfff1a8, 1);
       g.fillCircle(284, 216, 26);
       // 夕陽山丘與草地
       g.fillStyle(0x526b4f, 1);
-      g.fillRoundedRect(-30, 270, 210, 80, 36);
-      g.fillRoundedRect(130, 258, 260, 90, 40);
+      g.fillRoundedRect(-180, 270, 360, 80, 36);
+      g.fillRoundedRect(130, 258, 420, 90, 40);
       g.fillStyle(0x4a7545, 1);
-      g.fillRect(0, 318, GAME_WIDTH, GAME_HEIGHT - 318);
+      g.fillRect(-padX, 318, fullW, GAME_HEIGHT - 318 + padY);
       g.fillStyle(0x3b5e37, 1);
-      g.fillRect(0, 318, GAME_WIDTH, 6);
+      g.fillRect(-padX, 318, fullW, 6);
     } else {
       // 夜晚：深藍星空與彎月
       g.fillStyle(0x0f1530, 1);
-      g.fillRect(0, 0, GAME_WIDTH, 170);
+      g.fillRect(-padX, -padY, fullW, 170 + padY);
       g.fillStyle(0x1b234a, 1);
-      g.fillRect(0, 170, GAME_WIDTH, 150);
+      g.fillRect(-padX, 170, fullW, 150);
       // 黃色彎月
       g.fillStyle(0xffe670, 1);
       g.fillCircle(286, 86, 18);
@@ -232,12 +238,12 @@ export class OutdoorScene extends Phaser.Scene {
       }
       // 夜晚山丘與深綠草地
       g.fillStyle(0x1f3834, 1);
-      g.fillRoundedRect(-30, 270, 210, 80, 36);
-      g.fillRoundedRect(130, 258, 260, 90, 40);
+      g.fillRoundedRect(-180, 270, 360, 80, 36);
+      g.fillRoundedRect(130, 258, 420, 90, 40);
       g.fillStyle(0x214738, 1);
-      g.fillRect(0, 318, GAME_WIDTH, GAME_HEIGHT - 318);
+      g.fillRect(-padX, 318, fullW, GAME_HEIGHT - 318 + padY);
       g.fillStyle(0x173328, 1);
-      g.fillRect(0, 318, GAME_WIDTH, 6);
+      g.fillRect(-padX, 318, fullW, 6);
     }
 
     // 雲朵（白天與黃昏顯示）
@@ -324,7 +330,7 @@ export class OutdoorScene extends Phaser.Scene {
         repeat: -1
       });
       this.activeProp = sparkle;
-      this.soundManager?.playHappy();
+      this.soundManager?.playBark();
       payload = {
         kind,
         title: '✨ 草叢裡有亮晶晶的東西！',
@@ -355,7 +361,7 @@ export class OutdoorScene extends Phaser.Scene {
         ease: 'Sine.easeInOut'
       });
       this.activeProp = bf;
-      this.soundManager?.playClick();
+      this.soundManager?.playBark();
       payload = {
         kind,
         title: '🦋 一隻可愛的蝴蝶飛過！',
@@ -411,11 +417,12 @@ export class OutdoorScene extends Phaser.Scene {
         toastMsg = '🦴 幸運撿到 1 根免費潔牙骨（已存入背包）！';
       }
       this.soundManager?.playClean();
+      this.soundManager?.playHappyBark();
       this.spawnHeartBurst(this.dogX + 30, this.dogY - 96, 4);
     } else if (kind === 'butterfly') {
       this.summary.happinessDelta += 15;
       toastMsg = '🦋 狗狗開心地跳起來追蝴蝶！心情 +15';
-      this.soundManager?.playHappy();
+      this.soundManager?.playHappyBark();
       // 狗狗高高跳躍動畫
       this.tweens.add({
         targets: this.petSprite,
@@ -430,18 +437,19 @@ export class OutdoorScene extends Phaser.Scene {
         this.summary.healthDelta += 10;
         this.summary.happinessDelta += 5;
         toastMsg = '🍀 發現四葉幸運草！健康 +10、心情 +5';
-        this.soundManager?.playHeal();
+        this.soundManager?.playHappyBark();
         this.spawnHeartBurst(this.dogX, this.dogY - 102, 3);
       } else {
         this.summary.hygieneDelta -= 10;
         toastMsg = '💦 哎呀踩到泥巴了！清潔 -10（回家記得洗澡喔）';
-        this.soundManager?.playAlert();
+        this.soundManager?.playGrowl();
       }
     } else {
       // 模範飼主撿便獎勵
       this.summary.coins += 10;
       toastMsg = '🏆 模範飼主！撿便完成獲得 +10 金幣獎勵！';
       this.soundManager?.playClean();
+      this.soundManager?.playBark();
       this.spawnHeartBurst(this.dogX - 30, this.dogY - 54, 3);
     }
 
@@ -481,7 +489,7 @@ export class OutdoorScene extends Phaser.Scene {
     this.isFinished = true;
     this.countdownEvent?.remove();
     this.pauseRunningAnim(1);
-    this.soundManager?.playHeal();
+    this.soundManager?.playHappyBark();
 
     // 寫入本次散步戰利品與數值變化並存檔
     this.petManager.applyOutdoorResult(this.summary);

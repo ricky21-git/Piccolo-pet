@@ -35,9 +35,9 @@ export class DayNightSystem {
       this.containers[period].setAlpha(period === this.currentPeriod ? 1 : 0);
     });
 
-    // 完全熄燈遮罩（置於寵物之上，僅在玩家點擊關燈睡覺時啟用）
+    // 完全熄燈遮罩（置於寵物之上，覆蓋延伸後的完整可視範圍，僅在玩家點擊關燈睡覺時啟用）
     this.lightsOffOverlay = this.scene.add
-      .rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x050712, 0)
+      .rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH + 640, GAME_HEIGHT + 640, 0x050712, 0)
       .setDepth(45);
 
     // 啟動星星閃爍動畫
@@ -113,13 +113,17 @@ export class DayNightSystem {
   private buildDayRoom(): Phaser.GameObjects.Container {
     const container = this.scene.add.container(0, 0).setDepth(0);
     const g = this.scene.add.graphics();
+    // 左右與上下延伸背景，確保各種螢幕比例下自然延展壁紙與木地板、絕不出現黑邊
+    const padX = 240;
+    const padY = 240;
+    const fullW = GAME_WIDTH + padX * 2;
 
     // 米黃色溫暖牆壁 + 條紋壁紙
     g.fillStyle(0xf8ecd4, 1);
-    g.fillRect(0, 0, GAME_WIDTH, 286);
+    g.fillRect(-padX, -padY, fullW, 286 + padY);
     g.fillStyle(0xf0e0c0, 1);
-    for (let x = 0; x < GAME_WIDTH; x += 24) {
-      g.fillRect(x, 0, 12, 286);
+    for (let x = -padX; x < GAME_WIDTH + padX; x += 24) {
+      g.fillRect(x, -padY, 12, 286 + padY);
     }
 
     // 窗戶：藍天白雲
@@ -147,15 +151,15 @@ export class DayNightSystem {
 
     // 踢腳板與溫暖木頭地板
     g.fillStyle(0x9b6b49, 1);
-    g.fillRect(0, 274, GAME_WIDTH, 14);
+    g.fillRect(-padX, 274, fullW, 14);
     g.fillStyle(0x6d472e, 1);
-    g.fillRect(0, 286, GAME_WIDTH, 4);
+    g.fillRect(-padX, 286, fullW, 4);
 
     g.fillStyle(0xd8a46c, 1);
-    g.fillRect(0, 290, GAME_WIDTH, GAME_HEIGHT - 290);
+    g.fillRect(-padX, 290, fullW, GAME_HEIGHT - 290 + padY);
     g.fillStyle(0xc08952, 1);
-    for (let y = 314; y < GAME_HEIGHT; y += 26) {
-      g.fillRect(0, y, GAME_WIDTH, 3);
+    for (let y = 314; y < GAME_HEIGHT + padY; y += 26) {
+      g.fillRect(-padX, y, fullW, 3);
     }
 
     // 中央暖橘地毯
@@ -174,13 +178,16 @@ export class DayNightSystem {
   private buildDuskRoom(): Phaser.GameObjects.Container {
     const container = this.scene.add.container(0, 0).setDepth(1);
     const g = this.scene.add.graphics();
+    const padX = 240;
+    const padY = 240;
+    const fullW = GAME_WIDTH + padX * 2;
 
     // 橘暖色夕陽牆面 + 條紋
     g.fillStyle(0xe8a87c, 1);
-    g.fillRect(0, 0, GAME_WIDTH, 286);
+    g.fillRect(-padX, -padY, fullW, 286 + padY);
     g.fillStyle(0xdd976c, 1);
-    for (let x = 0; x < GAME_WIDTH; x += 24) {
-      g.fillRect(x, 0, 12, 286);
+    for (let x = -padX; x < GAME_WIDTH + padX; x += 24) {
+      g.fillRect(x, -padY, 12, 286 + padY);
     }
 
     // 窗戶：多層像素漸層晚霞 + 落日
@@ -219,15 +226,15 @@ export class DayNightSystem {
 
     // 踢腳板與琥珀暖木地板
     g.fillStyle(0x7a4c38, 1);
-    g.fillRect(0, 274, GAME_WIDTH, 14);
+    g.fillRect(-padX, 274, fullW, 14);
     g.fillStyle(0x4f2e22, 1);
-    g.fillRect(0, 286, GAME_WIDTH, 4);
+    g.fillRect(-padX, 286, fullW, 4);
 
     g.fillStyle(0xb8764c, 1);
-    g.fillRect(0, 290, GAME_WIDTH, GAME_HEIGHT - 290);
+    g.fillRect(-padX, 290, fullW, GAME_HEIGHT - 290 + padY);
     g.fillStyle(0x9c5f3a, 1);
-    for (let y = 314; y < GAME_HEIGHT; y += 26) {
-      g.fillRect(0, y, GAME_WIDTH, 3);
+    for (let y = 314; y < GAME_HEIGHT + padY; y += 26) {
+      g.fillRect(-padX, y, fullW, 3);
     }
 
     // 黃昏暖紅地毯
@@ -246,13 +253,16 @@ export class DayNightSystem {
   private buildNightRoom(): Phaser.GameObjects.Container {
     const container = this.scene.add.container(0, 0).setDepth(2);
     const g = this.scene.add.graphics();
+    const padX = 240;
+    const padY = 240;
+    const fullW = GAME_WIDTH + padX * 2;
 
     // 深藍靜謐夜晚牆壁 + 條紋
     g.fillStyle(0x232a47, 1);
-    g.fillRect(0, 0, GAME_WIDTH, 286);
+    g.fillRect(-padX, -padY, fullW, 286 + padY);
     g.fillStyle(0x1c223c, 1);
-    for (let x = 0; x < GAME_WIDTH; x += 24) {
-      g.fillRect(x, 0, 12, 286);
+    for (let x = -padX; x < GAME_WIDTH + padX; x += 24) {
+      g.fillRect(x, -padY, 12, 286 + padY);
     }
 
     // 窗戶：深藍夜空 + 黃色彎月
@@ -279,15 +289,15 @@ export class DayNightSystem {
 
     // 踢腳板與深木地板
     g.fillStyle(0x392d3b, 1);
-    g.fillRect(0, 274, GAME_WIDTH, 14);
+    g.fillRect(-padX, 274, fullW, 14);
     g.fillStyle(0x211924, 1);
-    g.fillRect(0, 286, GAME_WIDTH, 4);
+    g.fillRect(-padX, 286, fullW, 4);
 
     g.fillStyle(0x37314a, 1);
-    g.fillRect(0, 290, GAME_WIDTH, GAME_HEIGHT - 290);
+    g.fillRect(-padX, 290, fullW, GAME_HEIGHT - 290 + padY);
     g.fillStyle(0x2a243a, 1);
-    for (let y = 314; y < GAME_HEIGHT; y += 26) {
-      g.fillRect(0, y, GAME_WIDTH, 3);
+    for (let y = 314; y < GAME_HEIGHT + padY; y += 26) {
+      g.fillRect(-padX, y, fullW, 3);
     }
 
     // 夜晚紫灰地毯

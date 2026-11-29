@@ -21,7 +21,12 @@ export default defineConfig({
         'icons/btn_game.png',
         'icons/btn_walk.png',
         'icons/btn_train.png',
-        'icons/btn_shop.png'
+        'icons/btn_shop.png',
+        'sounds/bark.mp3',
+        'sounds/whine.mp3',
+        'sounds/growl.mp3',
+        'sounds/snore.mp3',
+        'sounds/chew.mp3'
       ],
       manifest: {
         name: 'Piccolo寵物',
@@ -49,8 +54,8 @@ export default defineConfig({
         ]
       },
       workbox: {
-        // 預快取所有建置產出與素材，確保完全離線遊玩
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,json,woff2}'],
+        // 預快取所有建置產出與素材（含 16-bit 狗狗 MP3 音效），確保完全離線遊玩
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,json,woff2,mp3}'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024
       }
     })

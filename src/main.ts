@@ -43,7 +43,7 @@ async function bootstrap(): Promise<void> {
   // 3. 建立 Phaser 遊戲實例（pixelArt: true, roundPixels: true）
   const game = new Phaser.Game(createGameConfig(container));
 
-  // 3-1. iOS 視窗尺寸校正：旋轉、回前台、視窗高度變化時，
+  // 3-1. iOS 視窗尺寸校正：旋轉、回前台、容器尺寸變化時，
   //      把被推走的頁面捲回原點，並讓 Phaser 重新量測畫布，避免畫面縮小／偏移
   const fixViewport = (): void => {
     window.scrollTo(0, 0);
@@ -54,6 +54,13 @@ async function bootstrap(): Promise<void> {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') fixViewport();
   });
+  // 直接監聽 #game-container 實際大小變化（底部按鈕切換、Safe Area 變動都會即時同步）
+  if (typeof ResizeObserver !== 'undefined') {
+    const stageObserver = new ResizeObserver(() => {
+      game.scale.refresh();
+    });
+    stageObserver.observe(container);
+  }
 
   // 4. 建立 UI 控制器
   const ui = new UIController(petManager, soundManager, game);
@@ -76,13 +83,15 @@ async function bootstrap(): Promise<void> {
     ui.showToast(`歡迎回來！過了 ${offlineSummary.elapsedMinutes} 分鐘${poopMsg}`);
   }
 
-  // 7. 手機 PWA 切換背景／前台時自動存檔、補算離線時間並同步現實日夜背景
+  // 7. 手機 PWA 切換背景／前台時自動存檔、暫停／恢復音效與打呼排程、補算離線時間並同步日夜背景
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState === 'hidden') {
+      soundManager.setPageVisible(false);
       await petManager.save();
     } else if (document.visibilityState === 'visible') {
       game.events.emit('refresh-daynight');
       const summary = await petManager.syncFromBackground();
+      soundManager.setPageVisible(true);
       if (summary && (summary.elapsedMinutes >= 10 || summary.newPoops > 0)) {
         const poopMsg =
           summary.newPoops > 0 ? `，地板多了 ${summary.newPoops} 坨大便！` : '！';
@@ -92,6 +101,7 @@ async function bootstrap(): Promise<void> {
   });
 
   window.addEventListener('pagehide', () => {
+    soundManager.setPageVisible(false);
     void petManager.save();
   });
 }

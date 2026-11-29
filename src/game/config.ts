@@ -22,13 +22,38 @@ export function createGameConfig(parent: HTMLElement): Phaser.Types.Core.GameCon
     roundPixels: true,
     antialias: false,
     scale: {
-      mode: Phaser.Scale.FIT,
-      // 置中交給 CSS（.game-container 的 flex 置中）處理；
-      // 若同時開 CENTER_BOTH，Phaser 會再加 margin，與 flex 置中疊加後畫面會偏右、左側出現黑塊
+      // 改用 RESIZE 讓畫布永遠 100% 填滿 #game-container，再由各場景相機等比置中縮放，
+      // 徹底避免不同手機比例或 iOS 視窗變化時左右／上下出現黑邊
+      mode: Phaser.Scale.RESIZE,
       autoCenter: Phaser.Scale.NO_CENTER,
       width: GAME_WIDTH,
       height: GAME_HEIGHT
     },
     scene: [PreloadScene, RoomScene, MiniGameScene, OutdoorScene]
   };
+}
+
+/**
+ * 綁定響應式相機：保持 360x440 邏輯世界完整顯示在畫面正中央、不變形也不裁切，
+ * 超出基準比例的區域則自然顯示延伸背景，並在場景關閉時自動解除監聽。
+ */
+export function bindResponsiveCamera(scene: Phaser.Scene): void {
+  const apply = (width: number, height: number): void => {
+    const cam = scene.cameras?.main;
+    if (!cam || width <= 0 || height <= 0) return;
+    const zoom = Math.min(width / GAME_WIDTH, height / GAME_HEIGHT);
+    cam.setZoom(zoom);
+    cam.centerOn(GAME_WIDTH / 2, GAME_HEIGHT / 2);
+  };
+
+  apply(scene.scale.width, scene.scale.height);
+
+  const onResize = (gameSize: Phaser.Structs.Size): void => {
+    apply(gameSize.width, gameSize.height);
+  };
+
+  scene.scale.on(Phaser.Scale.Events.RESIZE, onResize);
+  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+    scene.scale.off(Phaser.Scale.Events.RESIZE, onResize);
+  });
 }

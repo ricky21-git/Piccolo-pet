@@ -22,8 +22,8 @@ import { StorageService } from './StorageService';
 
 /** 每 10 分鐘結算一次數值變化 */
 const DECAY_INTERVAL_MS = 10 * 60 * 1000;
-/** 每 2 小時生成 1 坨大便 */
-const POOP_INTERVAL_MS = 2 * 60 * 60 * 1000;
+/** 每 4 小時生成 1 坨大便（降低頻率避免頻繁清理） */
+const POOP_INTERVAL_MS = 4 * 60 * 60 * 1000;
 /** 畫面上最多同時存在 3 坨大便 */
 const MAX_POOP_COUNT = 3;
 /** 自動掃地機器人延遲清理門檻（大便出現超過 10 分鐘即清理） */

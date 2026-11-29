@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import type { PetManager } from '../core/PetManager';
-import { GAME_HEIGHT, GAME_WIDTH } from '../game/config';
+import { bindResponsiveCamera, GAME_HEIGHT, GAME_WIDTH } from '../game/config';
 import type { SoundManager } from '../managers/SoundManager';
 
 type DropKind = 'bone' | 'ball' | 'poop';
@@ -53,6 +53,7 @@ export class MiniGameScene extends Phaser.Scene {
   }
 
   create(): void {
+    bindResponsiveCamera(this);
     this.petManager = this.registry.get('petManager') as PetManager;
     this.soundManager = this.registry.get('soundManager') as SoundManager | undefined;
 
@@ -189,14 +190,17 @@ export class MiniGameScene extends Phaser.Scene {
 
   private buildParkBackground(): void {
     const g = this.add.graphics().setDepth(0);
+    const padX = 240;
+    const padY = 240;
+    const fullW = GAME_WIDTH + padX * 2;
 
-    // 藍天漸層（像素分層）
+    // 藍天漸層（像素分層，延伸覆蓋各種螢幕比例）
     g.fillStyle(0x63b3ed, 1);
-    g.fillRect(0, 0, GAME_WIDTH, 160);
+    g.fillRect(-padX, -padY, fullW, 160 + padY);
     g.fillStyle(0x8cd0ff, 1);
-    g.fillRect(0, 160, GAME_WIDTH, 130);
+    g.fillRect(-padX, 160, fullW, 130);
     g.fillStyle(0xb9e5ff, 1);
-    g.fillRect(0, 290, GAME_WIDTH, 60);
+    g.fillRect(-padX, 290, fullW, 60);
 
     // 像素白雲
     g.fillStyle(0xffffff, 0.92);
@@ -207,18 +211,18 @@ export class MiniGameScene extends Phaser.Scene {
 
     // 遠處像素小山丘
     g.fillStyle(0x5bbf72, 1);
-    g.fillRoundedRect(-20, 316, 180, 60, 28);
-    g.fillRoundedRect(140, 306, 240, 70, 32);
+    g.fillRoundedRect(-180, 316, 340, 60, 28);
+    g.fillRoundedRect(140, 306, 400, 70, 32);
 
     // 公園綠草地跑道
     g.fillStyle(0x42a85f, 1);
-    g.fillRect(0, 344, GAME_WIDTH, GAME_HEIGHT - 344);
+    g.fillRect(-padX, 344, fullW, GAME_HEIGHT - 344 + padY);
     g.fillStyle(0x369150, 1);
-    g.fillRect(0, 344, GAME_WIDTH, 6);
+    g.fillRect(-padX, 344, fullW, 6);
 
     // 地面裝飾小草點
     g.fillStyle(0x68d391, 1);
-    for (let x = 22; x < GAME_WIDTH; x += 52) {
+    for (let x = -padX + 22; x < GAME_WIDTH + padX; x += 52) {
       g.fillRect(x, 372, 6, 4);
       g.fillRect(x + 24, 404, 8, 4);
     }
@@ -233,18 +237,18 @@ export class MiniGameScene extends Phaser.Scene {
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (this.isGameOver) return;
-      this.dragStartX = pointer.x;
+      this.dragStartX = pointer.worldX;
       this.isDragging = false;
-      this.holdDirection = pointer.x < GAME_WIDTH / 2 ? -1 : 1;
+      this.holdDirection = pointer.worldX < GAME_WIDTH / 2 ? -1 : 1;
     });
 
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
       if (this.isGameOver || !pointer.isDown) return;
-      if (Math.abs(pointer.x - this.dragStartX) > 6) {
+      if (Math.abs(pointer.worldX - this.dragStartX) > 6) {
         this.isDragging = true;
       }
       if (this.isDragging) {
-        this.movePlayerTo(Phaser.Math.Clamp(pointer.x, this.minX, this.maxX));
+        this.movePlayerTo(Phaser.Math.Clamp(pointer.worldX, this.minX, this.maxX));
       }
     });
 
@@ -332,15 +336,15 @@ export class MiniGameScene extends Phaser.Scene {
   private handleCatch(item: FallingItem): void {
     if (item.kind === 'bone') {
       this.score += 10;
-      this.soundManager?.playHappy();
+      this.soundManager?.playBark();
       this.spawnScorePopup(item.obj.x, item.obj.y, '+10', '#ffe680');
     } else if (item.kind === 'ball') {
       this.score += 20;
-      this.soundManager?.playClean();
+      this.soundManager?.playHappyBark();
       this.spawnScorePopup(item.obj.x, item.obj.y, '+20', '#7bed9f');
     } else {
       this.score = Math.max(0, this.score - 15);
-      this.soundManager?.playAlert();
+      this.soundManager?.playGrowl();
       this.cameras.main.shake(220, 0.015);
       this.spawnScorePopup(item.obj.x, item.obj.y, '-15', '#ff6b81');
     }
@@ -388,7 +392,11 @@ export class MiniGameScene extends Phaser.Scene {
     this.fallingItems = [];
 
     const summary = this.petManager.applyMiniGameReward(this.score);
-    this.soundManager?.playHeal();
+    if (this.score > 0) {
+      this.soundManager?.playHappyBark();
+    } else {
+      this.soundManager?.playWhine();
+    }
 
     // 透過事件通知原生高解析度 DOM 顯示結算視窗
     this.game.events.emit('minigame-result', summary);

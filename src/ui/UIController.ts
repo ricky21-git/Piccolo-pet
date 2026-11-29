@@ -706,6 +706,7 @@ export class UIController {
         this.showToast(res.message);
         if (res.success) {
           this.soundManager.playClean();
+          this.soundManager.playHappyBark();
           res.floatingTexts?.forEach((ft) => this.spawnFloatingText(ft.text, ft.tone, 0.5, 0.45));
         } else {
           this.soundManager.playAlert();
