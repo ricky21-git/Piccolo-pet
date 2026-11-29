@@ -18,6 +18,7 @@ pnpm-debug.log*
 # Raw audio & image sources (untrimmed originals)
 raw_sounds/
 raw_encounters/
+raw_outfits/
 
 # Editor / OS
 .vscode/

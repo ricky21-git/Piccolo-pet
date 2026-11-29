@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { attachOutfitLayer } from '../managers/OutfitManager';
 import type { PetManager } from '../core/PetManager';
 import { bindResponsiveCamera, GAME_HEIGHT, GAME_WIDTH } from '../game/config';
 import type { SoundManager } from '../managers/SoundManager';
@@ -81,6 +82,7 @@ export class MiniGameScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setScale(this.playerScale)
       .setDepth(20);
+    attachOutfitLayer(this, this.player);
 
     this.tweens.add({
       targets: this.player,

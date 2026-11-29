@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { attachOutfitLayer } from '../../managers/OutfitManager';
 import type { PetManager } from '../../core/PetManager';
 import type { SoundManager } from '../../managers/SoundManager';
 import type {
@@ -153,6 +154,8 @@ export class RoomScene extends Phaser.Scene {
       .setScale(this.basePetScale)
       .setDepth(20)
       .setInteractive({ useHandCursor: true });
+    // 換裝圖層：自動同步狗狗所有姿勢、翻轉與縮放
+    attachOutfitLayer(this, this.petSprite);
 
     // 4. 綁定寵物觸控互動（短按摸頭 / 長按撫摸 / 搓泡泡洗澡）
     this.setupPetAndSceneInput();

@@ -85,6 +85,9 @@
           <button id="btn-codex" class="tasks-mini-btn codex-mini-btn" type="button" title="公園遭遇圖鑑">
             📖 公園圖鑑 <span id="codex-mini-count" class="codex-mini-count">0/28</span>
           </button>
+          <button id="btn-wardrobe" class="tasks-mini-btn" type="button" title="狗狗衣櫃">
+            👔 衣櫃 <span id="wardrobe-mini-count" class="codex-mini-count">1/11</span>
+          </button>
         </div>
 
         <div class="stats-grid">
@@ -423,6 +426,9 @@
             <button class="shop-tab" data-tab="bed" type="button" role="tab">
               🏠 小窩
             </button>
+            <button class="shop-tab" data-tab="outfit" type="button" role="tab">
+              👕 服裝
+            </button>
           </div>
 
           <!-- 分頁 1：美食點心 -->
@@ -555,6 +561,9 @@
           </div>
 
           <!-- 分頁 4：🏠 小窩升級 -->
+          <!-- 服裝分頁（由 UIController.renderOutfitShop 動態渲染） -->
+          <div id="tab-panel-outfit" class="shop-list hidden" data-panel="outfit"></div>
+
           <div id="tab-panel-bed" class="shop-list hidden" data-panel="bed">
             <div class="shop-item">
               <div class="shop-item-icon" aria-hidden="true">📦</div>
@@ -610,6 +619,30 @@
       </div>
 
       <!-- 公園遭遇圖鑑彈窗（Park Encounter Codex Modal） -->
+      <!-- 狗狗衣櫃：穿上 / 脫下已解鎖的服裝 -->
+      <div id="wardrobe-modal" class="shop-modal hidden" role="dialog" aria-modal="true" aria-label="狗狗衣櫃">
+        <div class="shop-backdrop" id="wardrobe-backdrop"></div>
+        <div class="shop-panel codex-panel">
+          <div class="shop-header">
+            <span class="shop-title">👔 Piccolo 的衣櫃</span>
+            <button id="btn-wardrobe-close" class="shop-close-btn" type="button" aria-label="關閉衣櫃">
+              ✕
+            </button>
+          </div>
+          <div class="outing-body">
+            <div class="wardrobe-current">
+              <span>目前穿著：<strong id="wardrobe-current-name">原本造型</strong></span>
+              <button id="btn-wardrobe-undress" class="shop-buy-btn is-equip" type="button">👕 脫下</button>
+            </div>
+            <div id="wardrobe-grid" class="codex-grid"></div>
+            <button id="btn-wardrobe-shop" class="outing-walk-btn wardrobe-shop-btn" type="button">
+              <span class="outing-walk-title">🛍️ 去商店買新衣服</span>
+              <span id="wardrobe-shop-desc" class="outing-walk-desc">還有 10 套服裝等你收集</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
       <!-- 出門選單：公園散步 / 和已遇見的狗狗一起跑步 -->
       <div id="outing-modal" class="shop-modal hidden" role="dialog" aria-modal="true" aria-label="出門選單">
         <div class="shop-backdrop" id="outing-backdrop"></div>

@@ -6,6 +6,7 @@ import {
   getEncounterTextureKey
 } from '../../data/encounters';
 import { registerTransparentSpriteSheet } from '../../utils/SpriteProcessor';
+import { finalizeOutfitSheets, preloadOutfitSheets } from '../../managers/OutfitManager';
 
 /**
  * 預載場景：
@@ -55,6 +56,9 @@ export class PreloadScene extends Phaser.Scene {
     for (const encounter of ENCOUNTER_CONFIGS) {
       this.load.image(getEncounterTextureKey(encounter.id), getEncounterAssetUrl(encounter.id));
     }
+
+    // 載入 10 套服裝圖集（已離線去白底並與 pet / pet_extra 影格對齊，見 scripts/process_outfits.py）
+    preloadOutfitSheets(this);
   }
 
   create(): void {
@@ -105,6 +109,9 @@ export class PreloadScene extends Phaser.Scene {
         this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
       }
     }
+
+    // 3.6 服裝圖集同樣使用 NEAREST 濾鏡
+    finalizeOutfitSheets(this);
 
     // 4. 建立寵物動畫
     this.createPetAnimations();

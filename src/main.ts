@@ -45,6 +45,20 @@ async function bootstrap(): Promise<void> {
     console.info('[DEV] 已解鎖全部狗狗');
   }
 
+  // 開發用：?unlockOutfits 解鎖全部服裝、?outfit=<id> 直接穿上（僅 npm run dev 生效）
+  if (import.meta.env.DEV) {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('unlockOutfits')) {
+      petManager.unlockAllOutfitsForDev();
+      console.info('[DEV] 已解鎖全部服裝');
+    }
+    const outfitParam = params.get('outfit');
+    if (outfitParam) {
+      const res = petManager.equipOutfit(outfitParam as never);
+      console.info(`[DEV] 穿上服裝 ${outfitParam}：${res.success ? '成功' : res.message}`);
+    }
+  }
+
   // 2. 初始化 8-bit Web Audio 音效系統並綁定 iOS 首次觸控自動解鎖
   const soundManager = new SoundManager(petManager.getState().isMuted);
   soundManager.bindAutoUnlock();

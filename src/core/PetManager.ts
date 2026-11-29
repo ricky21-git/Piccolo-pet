@@ -21,6 +21,7 @@ import type {
   UnlockedItems
 } from '../types/pet';
 import { StorageService } from './StorageService';
+import { getOutfitConfig, isOutfitId, OUTFIT_CONFIGS, type OutfitId } from '../data/outfits';
 
 /** 每 10 分鐘結算一次數值變化 */
 const DECAY_INTERVAL_MS = 10 * 60 * 1000;
@@ -150,7 +151,9 @@ export class PetManager {
       poopRemainderMs: 0,
       seenEncounters: [],
       runBuddyCounts: {},
-      bestRunDistance: 0
+      bestRunDistance: 0,
+      currentOutfit: 'none',
+      unlockedOutfits: ['none']
     };
   }
 
@@ -289,7 +292,8 @@ export class PetManager {
         bestRunDistance:
           typeof raw.bestRunDistance === 'number' && raw.bestRunDistance > 0
             ? Math.floor(raw.bestRunDistance)
-            : 0
+            : 0,
+        ...this.sanitizeOutfits(raw.currentOutfit, raw.unlockedOutfits)
       };
 
       this.ensureDailyTasksCurrent();
@@ -624,6 +628,82 @@ export class PetManager {
     };
   }
 
+  /** 舊存檔無服裝欄位或含未知 ID 時，自動補回預設值 */
+  private sanitizeOutfits(
+    rawCurrent: unknown,
+    rawUnlocked: unknown
+  ): { currentOutfit: OutfitId; unlockedOutfits: OutfitId[] } {
+    const unlocked = new Set<OutfitId>(['none']);
+    if (Array.isArray(rawUnlocked)) {
+      for (const id of rawUnlocked) {
+        if (isOutfitId(id)) unlocked.add(id);
+      }
+    }
+    const current: OutfitId = isOutfitId(rawCurrent) && unlocked.has(rawCurrent) ? rawCurrent : 'none';
+    return { currentOutfit: current, unlockedOutfits: Array.from(unlocked) };
+  }
+
+  // ==================== 服裝衣櫃 ====================
+
+  getCurrentOutfit(): OutfitId {
+    return this.state.currentOutfit ?? 'none';
+  }
+
+  isOutfitUnlocked(id: OutfitId): boolean {
+    return id === 'none' || (this.state.unlockedOutfits ?? []).includes(id);
+  }
+
+  /** 購買服裝並放入衣櫃（不自動穿上，由 UI 提供一鍵穿上） */
+  buyOutfit(id: OutfitId): ActionResult {
+    if (!isOutfitId(id) || id === 'none') {
+      return { success: false, message: '找不到這件服裝！' };
+    }
+    const outfit = getOutfitConfig(id);
+    if (this.isOutfitUnlocked(id)) {
+      return { success: false, message: `「${outfit.name}」已經在衣櫃裡囉！` };
+    }
+    if (this.state.coins < outfit.price) {
+      return {
+        success: false,
+        message: `金幣不足！「${outfit.name}」需要 ${outfit.price} 🪙，還差 ${outfit.price - this.state.coins} 🪙`
+      };
+    }
+    this.state.coins -= outfit.price;
+    if (!Array.isArray(this.state.unlockedOutfits)) this.state.unlockedOutfits = ['none'];
+    this.state.unlockedOutfits.push(id);
+    void this.save();
+    this.notify();
+    return { success: true, message: `🛍️ 買到「${outfit.name}」！已放進衣櫃` };
+  }
+
+  /** 開發測試用：直接解鎖全部服裝（只在 main.ts 的 import.meta.env.DEV 區塊呼叫） */
+  unlockAllOutfitsForDev(): void {
+    this.state.unlockedOutfits = OUTFIT_CONFIGS.map((o) => o.id);
+    void this.save();
+    this.notify();
+  }
+
+  /** 穿上已解鎖的服裝；傳入 'none' 即脫下 */
+  equipOutfit(id: OutfitId): ActionResult {
+    if (!isOutfitId(id)) {
+      return { success: false, message: '找不到這件服裝！' };
+    }
+    if (!this.isOutfitUnlocked(id)) {
+      return { success: false, message: '還沒買這件服裝，先去商店看看吧！' };
+    }
+    if (this.state.currentOutfit === id) {
+      return { success: true, message: '' };
+    }
+    this.state.currentOutfit = id;
+    void this.save();
+    this.notify();
+    const outfit = getOutfitConfig(id);
+    return {
+      success: true,
+      message: id === 'none' ? '👕 脫下衣服，恢復原本的樣子～' : `✨ 換上「${outfit.name}」！`
+    };
+  }
+
   private sanitizeRunBuddyCounts(raw: unknown): Record<string, number> {
     const result: Record<string, number> = {};
     if (!raw || typeof raw !== 'object') return result;
@@ -645,7 +725,8 @@ export class PetManager {
       dailyTasks: { ...this.state.dailyTasks },
       poops: this.state.poops.map((p) => ({ ...p })),
       seenEncounters: [...(this.state.seenEncounters ?? [])],
-      runBuddyCounts: { ...(this.state.runBuddyCounts ?? {}) }
+      runBuddyCounts: { ...(this.state.runBuddyCounts ?? {}) },
+      unlockedOutfits: [...(this.state.unlockedOutfits ?? ['none'])]
     };
   }
 

@@ -30,6 +30,15 @@ import {
   RUN_PERK_INFO
 } from '../data/runBuddies';
 import {
+  getOutfitAssetUrl,
+  getOutfitConfig,
+  OUTFIT_CATEGORY_LABELS,
+  OUTFIT_CONFIGS,
+  type OutfitConfig,
+  type OutfitId
+} from '../data/outfits';
+import { OUTFIT_CHANGED_EVENT } from '../managers/OutfitManager';
+import {
   ENCOUNTER_CONFIGS,
   getEncounterAssetUrl,
   type EncounterCategory
@@ -188,6 +197,19 @@ export class UIController {
   private runExitBtn = document.getElementById('btn-run-exit')!;
   private runHintTimerId: number | null = null;
 
+  // 衣櫃彈窗與商店服裝分頁
+  private wardrobeBtn = document.getElementById('btn-wardrobe')!;
+  private wardrobeMiniCountEl = document.getElementById('wardrobe-mini-count')!;
+  private wardrobeModal = document.getElementById('wardrobe-modal')!;
+  private wardrobeBackdrop = document.getElementById('wardrobe-backdrop')!;
+  private wardrobeCloseBtn = document.getElementById('btn-wardrobe-close')!;
+  private wardrobeCurrentNameEl = document.getElementById('wardrobe-current-name')!;
+  private wardrobeUndressBtn = document.getElementById('btn-wardrobe-undress')!;
+  private wardrobeGridEl = document.getElementById('wardrobe-grid')!;
+  private wardrobeShopBtn = document.getElementById('btn-wardrobe-shop')!;
+  private wardrobeShopDescEl = document.getElementById('wardrobe-shop-desc')!;
+  private outfitShopPanelEl = document.getElementById('tab-panel-outfit')!;
+
   constructor(petManager: PetManager, soundManager: SoundManager, game: Phaser.Game) {
     this.petManager = petManager;
     this.soundManager = soundManager;
@@ -201,6 +223,7 @@ export class UIController {
     this.bindOutdoorOverlay();
     this.bindOutingModal();
     this.bindRunOverlay();
+    this.bindWardrobeAndOutfitShop();
     this.bindTrainingAndShake();
     this.bindDailyTasksAndSettings();
     this.bindCodexModal();
@@ -251,6 +274,7 @@ export class UIController {
         this.closeShop();
         this.trainingModal.classList.add('hidden');
         this.codexModal.classList.add('hidden');
+        this.wardrobeModal.classList.add('hidden');
       }
     });
 
@@ -472,6 +496,7 @@ export class UIController {
         this.closeOutingModal();
         this.trainingModal.classList.add('hidden');
         this.codexModal.classList.add('hidden');
+        this.wardrobeModal.classList.add('hidden');
 
         const perk = info ? RUN_PERK_INFO[getRunBuddyTrait(info.buddyId).perk] : null;
         this.runHintEl.textContent =
@@ -534,6 +559,151 @@ export class UIController {
       this.runResultEl.classList.add('hidden');
       this.game.events.emit('run-exit');
     });
+  }
+
+  /** 綁定衣櫃彈窗與商店服裝分頁（購買 / 穿上 / 脫下） */
+  private bindWardrobeAndOutfitShop(): void {
+    this.wardrobeBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      this.renderWardrobe();
+      this.wardrobeModal.classList.remove('hidden');
+    });
+    const closeWardrobe = () => this.wardrobeModal.classList.add('hidden');
+    this.wardrobeBackdrop.addEventListener('click', closeWardrobe);
+    this.wardrobeCloseBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      closeWardrobe();
+    });
+
+    this.wardrobeUndressBtn.addEventListener('click', () => this.wearOutfit('none'));
+
+    this.wardrobeShopBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      closeWardrobe();
+      this.openShop();
+      this.switchShopTab('outfit');
+    });
+
+    this.wardrobeGridEl.addEventListener('click', (e) => {
+      const card = (e.target as HTMLElement).closest<HTMLElement>('[data-wear]');
+      if (!card) return;
+      this.wearOutfit(card.dataset.wear as OutfitId);
+    });
+
+    // 商店服裝分頁：未擁有 → 購買；已擁有 → 一鍵穿上
+    this.outfitShopPanelEl.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement;
+      const buyBtn = target.closest<HTMLElement>('[data-outfit-buy]');
+      if (buyBtn) {
+        const id = buyBtn.dataset.outfitBuy as OutfitId;
+        const res = this.petManager.buyOutfit(id);
+        if (!res.success) {
+          this.soundManager.playAlert();
+          this.showToast(res.message);
+          const card = buyBtn.closest<HTMLElement>('.shop-item');
+          if (card) {
+            card.classList.remove('is-shaking');
+            void card.offsetWidth;
+            card.classList.add('is-shaking');
+          }
+          return;
+        }
+        this.soundManager.playHappy();
+        this.showToast(`${res.message}，點「立即穿上」馬上換裝！`);
+        this.renderOutfitShop(id);
+        return;
+      }
+      const wearBtn = target.closest<HTMLElement>('[data-outfit-wear]');
+      if (wearBtn) {
+        this.wearOutfit(wearBtn.dataset.outfitWear as OutfitId);
+      }
+    });
+  }
+
+  /** 穿上（或傳入 'none' 脫下）並廣播換裝事件，讓畫面上的狗狗立即換裝 */
+  private wearOutfit(id: OutfitId): void {
+    const res = this.petManager.equipOutfit(id);
+    if (!res.success) {
+      this.soundManager.playAlert();
+      this.showToast(res.message);
+      return;
+    }
+    this.game.events.emit(OUTFIT_CHANGED_EVENT, id);
+    if (res.message) {
+      this.soundManager.playClean();
+      this.showToast(res.message);
+    }
+    if (!this.wardrobeModal.classList.contains('hidden')) this.renderWardrobe();
+    if (!this.shopModal.classList.contains('hidden')) this.renderOutfitShop();
+  }
+
+  private outfitThumbHtml(outfit: OutfitConfig): string {
+    if (outfit.id === 'none') {
+      return `<div class="outfit-thumb outfit-thumb-emoji" aria-hidden="true">${outfit.icon}</div>`;
+    }
+    const url = getOutfitAssetUrl(outfit.id, 'main');
+    return `<div class="outfit-thumb" style="background-image:url('${url}')" aria-hidden="true"></div>`;
+  }
+
+  /** 渲染衣櫃：只列出已解鎖服裝，點卡片即穿上 */
+  private renderWardrobe(): void {
+    const state = this.petManager.getState();
+    const unlocked = new Set(state.unlockedOutfits);
+    const current = getOutfitConfig(state.currentOutfit);
+    this.wardrobeCurrentNameEl.textContent = current.name;
+    this.wardrobeUndressBtn.classList.toggle('hidden', current.id === 'none');
+
+    this.wardrobeGridEl.innerHTML = OUTFIT_CONFIGS.filter((o) => unlocked.has(o.id))
+      .map((o) => {
+        const wearing = o.id === current.id;
+        const stateLabel = wearing ? '穿著中 ✓' : o.id === 'none' ? '👕 脫下' : '✨ 穿上';
+        return `
+          <button type="button" class="codex-card wardrobe-card ${wearing ? 'is-wearing' : ''}" data-wear="${o.id}">
+            ${this.outfitThumbHtml(o)}
+            <div class="codex-name">${o.icon} ${o.name}</div>
+            <div class="codex-quote">${o.description}</div>
+            <div class="wardrobe-card-state">${stateLabel}</div>
+          </button>
+        `;
+      })
+      .join('');
+
+    const lockedCount = OUTFIT_CONFIGS.filter((o) => !unlocked.has(o.id)).length;
+    this.wardrobeShopDescEl.textContent =
+      lockedCount > 0 ? `還有 ${lockedCount} 套服裝等你收集` : '🎉 全部服裝都收集完成了！';
+  }
+
+  /** 渲染商店服裝分頁；justBought 會把該件的按鈕改成「立即穿上」 */
+  private renderOutfitShop(justBought?: OutfitId): void {
+    const state = this.petManager.getState();
+    const unlocked = new Set(state.unlockedOutfits);
+    this.outfitShopPanelEl.innerHTML = OUTFIT_CONFIGS.filter((o) => o.id !== 'none')
+      .map((o) => {
+        const owned = unlocked.has(o.id);
+        const wearing = state.currentOutfit === o.id;
+        let button: string;
+        if (wearing) {
+          button = `<button class="shop-buy-btn is-owned" type="button" disabled>穿著中 ✓</button>`;
+        } else if (owned) {
+          const label = o.id === justBought ? '✨ 立即穿上' : '穿上';
+          button = `<button class="shop-buy-btn is-equip" data-outfit-wear="${o.id}" type="button">${label}</button>`;
+        } else {
+          const afford = state.coins >= o.price;
+          button = `<button class="shop-buy-btn ${afford ? '' : 'is-disabled'}" data-outfit-buy="${o.id}" type="button">${o.price} 🪙</button>`;
+        }
+        return `
+          <div class="shop-item">
+            <div class="shop-item-icon">${this.outfitThumbHtml(o)}</div>
+            <div class="shop-item-info">
+              <div class="shop-item-name">${o.icon} ${o.name}</div>
+              <div class="shop-item-desc">${o.description}</div>
+              <div class="outfit-price-tag">${OUTFIT_CATEGORY_LABELS[o.category]}${owned ? '・已擁有' : ''}</div>
+            </div>
+            ${button}
+          </div>
+        `;
+      })
+      .join('');
   }
 
   /** 綁定房間內高解析度 DOM 覆蓋層（撒嬌氣泡與搓泡泡洗澡進度條） */
@@ -867,6 +1037,7 @@ export class UIController {
   }
 
   private openShop(): void {
+    this.renderOutfitShop();
     this.shopModal.classList.remove('hidden');
   }
 
@@ -941,6 +1112,7 @@ export class UIController {
     const seenSet = new Set(state.seenEncounters ?? []);
     const foundCodex = ENCOUNTER_CONFIGS.filter((item) => seenSet.has(item.id)).length;
     this.codexMiniCountEl.textContent = `${foundCodex}/${ENCOUNTER_CONFIGS.length}`;
+    this.wardrobeMiniCountEl.textContent = `${(state.unlockedOutfits ?? ['none']).length}/${OUTFIT_CONFIGS.length}`;
 
     this.muteBtn.textContent = state.isMuted ? '🔇' : '🔊';
     this.muteBtn.classList.toggle('is-muted', state.isMuted);

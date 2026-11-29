@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { attachOutfitLayer } from '../managers/OutfitManager';
 import type { PetManager } from '../core/PetManager';
 import {
   pickRandomEncounter,
@@ -167,6 +168,7 @@ export class OutdoorScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setScale(this.dogScale)
       .setDepth(20);
+    attachOutfitLayer(this, this.petSprite);
 
     this.startRunningAnim();
     // 出門散步興奮短吠

@@ -1,3 +1,5 @@
+import type { OutfitId } from '../data/outfits';
+
 /** 寵物地板上的大便座標資訊（以房間地板比例 0~1 記錄，方便跨解析度還原） */
 export interface PoopPosition {
   id: string;
@@ -68,7 +70,7 @@ export interface DailyTasksState {
 export type DailyTaskKey = 'feed' | 'pet' | 'walk' | 'all';
 
 /** 商店分類頁籤 */
-export type ShopCategory = 'food' | 'care' | 'legendary' | 'bed';
+export type ShopCategory = 'food' | 'care' | 'legendary' | 'bed' | 'outfit';
 
 /** 全部商店商品 ID */
 export type ShopItemId =
@@ -171,6 +173,10 @@ export interface PetState {
   runBuddyCounts: Record<string, number>;
   /** 跑步最佳距離紀錄（公尺） */
   bestRunDistance: number;
+  /** 目前穿著的服裝（'none' = 原本造型） */
+  currentOutfit: OutfitId;
+  /** 已解鎖的服裝（必含 'none'） */
+  unlockedOutfits: OutfitId[];
 }
 
 /** 別名：方便與 PetData 命名對齊 */

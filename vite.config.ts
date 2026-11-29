@@ -12,6 +12,8 @@ export default defineConfig({
         'assets/pet_extra_sheet.png',
         'assets/items_sheet.png',
         'assets/beds_sheet.png',
+        // 10 套服裝圖集（globPatterns 也會涵蓋，這裡明確列出確保離線快取）
+        'assets/outfits/*.png',
         'icons/btn_feed.png',
         'icons/btn_clean.png',
         'icons/btn_play.png',

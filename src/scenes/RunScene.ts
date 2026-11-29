@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { attachOutfitLayer } from '../managers/OutfitManager';
 import type { PetManager } from '../core/PetManager';
 import { resolveOutdoorTimePeriod, type EncounterConfig } from '../data/encounters';
 import {
@@ -344,6 +345,7 @@ export class RunScene extends Phaser.Scene {
       .setOrigin(0.5, 1)
       .setScale(0.34)
       .setDepth(20);
+    attachOutfitLayer(this, petSprite);
 
     this.pet = {
       sprite: petSprite,
