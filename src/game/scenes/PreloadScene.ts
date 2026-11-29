@@ -1,5 +1,10 @@
 import Phaser from 'phaser';
 import { bindResponsiveCamera, GAME_HEIGHT, GAME_WIDTH } from '../config';
+import {
+  ENCOUNTER_CONFIGS,
+  getEncounterAssetUrl,
+  getEncounterTextureKey
+} from '../../data/encounters';
 import { registerTransparentSpriteSheet } from '../../utils/SpriteProcessor';
 
 /**
@@ -45,6 +50,11 @@ export class PreloadScene extends Phaser.Scene {
     this.load.image('pet_extra_raw', 'assets/pet_extra_sheet.png');
     this.load.image('items_raw', 'assets/items_sheet.png');
     this.load.image('beds_raw', 'assets/beds_sheet.png');
+
+    // 載入戶外散步遭遇角色圖檔（使用 BASE_URL 確保子路徑部署與 PWA precache 正常）
+    for (const encounter of ENCOUNTER_CONFIGS) {
+      this.load.image(getEncounterTextureKey(encounter.id), getEncounterAssetUrl(encounter.id));
+    }
   }
 
   create(): void {
@@ -88,10 +98,18 @@ export class PreloadScene extends Phaser.Scene {
       verticalAlign: 'bottom'
     });
 
-    // 3. 建立寵物動畫
+    // 3.5 將遭遇角色貼圖設為 NEAREST 濾鏡，保持 16-bit 像素銳利邊緣
+    for (const encounter of ENCOUNTER_CONFIGS) {
+      const key = getEncounterTextureKey(encounter.id);
+      if (this.textures.exists(key)) {
+        this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
+      }
+    }
+
+    // 4. 建立寵物動畫
     this.createPetAnimations();
 
-    // 4. 進入寵物房間主場景
+    // 5. 進入寵物房間主場景
     this.scene.start('RoomScene');
   }
 

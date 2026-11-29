@@ -165,6 +165,8 @@ export interface PetState {
   decayRemainderMs: number;
   /** 累積未滿 2 小時的大便生成餘數 (ms) */
   poopRemainderMs: number;
+  /** 戶外散步已遇過並互動成功的遭遇角色 ID 圖鑑 */
+  seenEncounters: string[];
 }
 
 /** 別名：方便與 PetData 命名對齊 */
@@ -183,6 +185,10 @@ export interface OutdoorSummary {
   happinessDelta: number;
   healthDelta: number;
   hygieneDelta: number;
+  /** 散步事件額外飽食度增減（結算時會與基礎散步消耗 -5 合併） */
+  hungerDelta?: number;
+  /** 散步事件獲得的才藝熟練度加分（如優雅轉圈圈） */
+  skillDelta?: number;
   eventsCount: number;
 }
 

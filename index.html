@@ -44,13 +44,10 @@
           <div class="hud-brand-group">
             <span class="power-led" aria-hidden="true"></span>
             <span id="companion-days" class="days-badge">陪伴第 1 天</span>
-            <button id="btn-tasks" class="tasks-mini-btn" type="button" title="今日小目標">
-              📜 任務<span id="task-dot" class="task-dot hidden"></span>
-            </button>
+            <span id="mood-badge" class="mood-badge mood-normal">活力滿滿</span>
           </div>
           <div class="hud-right-group">
             <span id="coin-badge" class="coin-badge" title="持有金幣">🪙 50</span>
-            <span id="mood-badge" class="mood-badge mood-normal">活力滿滿</span>
             <button
               id="btn-sunglasses"
               class="mute-btn shades-btn hidden"
@@ -79,6 +76,15 @@
               ⚙️
             </button>
           </div>
+        </div>
+
+        <div class="hud-quick-row">
+          <button id="btn-tasks" class="tasks-mini-btn" type="button" title="今日小目標">
+            📜 今日任務<span id="task-dot" class="task-dot hidden"></span>
+          </button>
+          <button id="btn-codex" class="tasks-mini-btn codex-mini-btn" type="button" title="公園遭遇圖鑑">
+            📖 公園圖鑑 <span id="codex-mini-count" class="codex-mini-count">0/28</span>
+          </button>
         </div>
 
         <div class="stats-grid">
@@ -206,6 +212,20 @@
             <button id="btn-od-action" class="mg-action-btn mg-btn-replay od-action-btn" type="button">
               互動
             </button>
+          </div>
+        </div>
+
+        <div id="outdoor-encounter-bubble" class="outdoor-encounter-bubble hidden" role="button" tabindex="0">
+          <div id="od-enc-card" class="od-enc-card">
+            <div id="od-enc-header" class="od-enc-header">
+              <span id="od-enc-name" class="od-enc-name">黃金獵犬</span>
+              <span id="od-enc-hint" class="od-enc-hint">👆 點擊互動</span>
+            </div>
+            <div id="od-enc-text" class="od-enc-text">「汪！一起玩嗎？」</div>
+            <div id="od-enc-badges" class="od-enc-badges hidden"></div>
+            <div class="od-enc-bar">
+              <div id="od-enc-bar-fill" class="od-enc-bar-fill"></div>
+            </div>
           </div>
         </div>
 
@@ -560,6 +580,29 @@
             <span id="shop-buff-status" class="shop-buff-status"></span>
             <span id="shop-coins" class="coin-badge">🪙 50</span>
           </div>
+        </div>
+      </div>
+
+      <!-- 公園遭遇圖鑑彈窗（Park Encounter Codex Modal） -->
+      <div id="codex-modal" class="shop-modal hidden" role="dialog" aria-modal="true" aria-label="公園遭遇圖鑑">
+        <div class="shop-backdrop" id="codex-backdrop"></div>
+        <div class="shop-panel codex-panel">
+          <div class="shop-header">
+            <span class="shop-title">📖 公園遭遇圖鑑</span>
+            <button id="btn-codex-close" class="shop-close-btn" type="button" aria-label="關閉圖鑑視窗">
+              ✕
+            </button>
+          </div>
+          <div class="codex-progress-box">
+            <div class="codex-progress-row">
+              <span id="codex-progress-text" class="codex-progress-text">已收集 0 / 28 種公園夥伴</span>
+              <span id="codex-progress-pct" class="codex-progress-pct">0%</span>
+            </div>
+            <div class="codex-progress-bar">
+              <div id="codex-progress-fill" class="codex-progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+          <div id="codex-list" class="shop-list codex-list"></div>
         </div>
       </div>
 

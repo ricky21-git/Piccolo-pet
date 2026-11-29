@@ -129,14 +129,38 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 9px;
+  gap: 8px;
+  margin-bottom: 6px;
   padding: 0 2px;
 }
 
 .hud-brand-group {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.hud-quick-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 0 2px;
+}
+
+.codex-mini-btn {
+  background: #fff4d6;
+}
+
+.codex-mini-count {
+  font-size: 10px;
+  color: #7c4d00;
+  background: rgba(246, 201, 69, 0.35);
+  border-radius: 999px;
+  padding: 0 5px;
+  margin-left: 2px;
 }
 
 .power-led {
@@ -184,12 +208,14 @@ body {
   display: flex;
   align-items: center;
   gap: 5px;
+  flex-shrink: 0;
 }
 
 .coin-badge {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  white-space: nowrap;
   font-size: 11px;
   font-weight: 900;
   padding: 2px 7px;
@@ -1270,6 +1296,159 @@ body {
   width: 100%;
 }
 
+/* ==================== 戶外遭遇高解析度互動氣泡 ==================== */
+.outdoor-encounter-bubble {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: 56px;
+  z-index: 25;
+  display: flex;
+  justify-content: center;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.od-enc-card {
+  width: 100%;
+  max-width: 344px;
+  background: #fffdf4;
+  color: #2c1e16;
+  border: 3px solid #3e2723;
+  border-radius: 10px;
+  box-shadow:
+    inset 0 0 0 2px #e5cfa8,
+    0 5px 0 rgba(31, 20, 17, 0.85);
+  padding: 10px 14px 11px;
+  text-align: left;
+  animation: modal-pop 0.16s ease-out;
+}
+
+.od-enc-card.is-rare {
+  background: #fff9e2;
+  border-color: #b7791f;
+  box-shadow:
+    inset 0 0 0 2px #f6d365,
+    0 5px 0 rgba(120, 72, 12, 0.85);
+}
+
+.od-enc-card.is-obstacle {
+  background: #fff1ed;
+  border-color: #a93226;
+  box-shadow:
+    inset 0 0 0 2px #f5b7b1,
+    0 5px 0 rgba(110, 24, 20, 0.85);
+}
+
+.od-enc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+
+.od-enc-name {
+  font-size: 14px;
+  font-weight: 800;
+  color: #3b2416;
+  letter-spacing: 0.2px;
+}
+
+.od-enc-hint {
+  font-size: 12px;
+  font-weight: 700;
+  color: #2e6b3e;
+  background: rgba(82, 183, 136, 0.16);
+  border-radius: 999px;
+  padding: 2px 9px;
+  white-space: nowrap;
+}
+
+.od-enc-card.is-obstacle .od-enc-hint {
+  color: #b02a1f;
+  background: rgba(231, 76, 60, 0.16);
+}
+
+.od-enc-card.is-hold .od-enc-hint {
+  color: #6c3483;
+  background: rgba(155, 89, 182, 0.18);
+}
+
+.od-enc-text {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: #2c1e16;
+  margin-bottom: 8px;
+}
+
+.od-enc-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.od-enc-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+}
+
+.od-enc-badge.tone-good {
+  background: #e6f7ec;
+  color: #1f6b3b;
+  border-color: #95d5b2;
+}
+
+.od-enc-badge.tone-coin {
+  background: #fff6d6;
+  color: #8a5a00;
+  border-color: #f3c64f;
+}
+
+.od-enc-badge.tone-warn {
+  background: #fde8e6;
+  color: #a9281d;
+  border-color: #f1948a;
+}
+
+.od-enc-bar {
+  width: 100%;
+  height: 7px;
+  background: #e6dac4;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgba(62, 39, 35, 0.25);
+}
+
+.od-enc-bar-fill {
+  height: 100%;
+  width: 100%;
+  background: #4caf50;
+  border-radius: 999px;
+  transition: width 60ms linear;
+}
+
+.od-enc-card.is-obstacle .od-enc-bar-fill {
+  background: #e74c3c;
+}
+
+.od-enc-card.is-hold .od-enc-bar-fill {
+  background: #9b59b6;
+}
+
+.od-enc-card.is-rare .od-enc-bar-fill {
+  background: #e6a817;
+}
+
 /* ==================== 才藝訓練、安撫進度與深夜彩蛋樣式 ==================== */
 
 .comfort-fill {
@@ -1497,5 +1676,142 @@ body {
   margin-left: 6px;
   font-size: 11px;
   color: #b86b00;
+}
+
+/* ==================== 公園遭遇圖鑑彈窗 ==================== */
+.codex-panel {
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.codex-progress-box {
+  padding: 10px 14px 8px;
+  border-bottom: 2px dashed rgba(62, 39, 35, 0.2);
+}
+
+.codex-progress-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #3e2723;
+  margin-bottom: 6px;
+}
+
+.codex-progress-pct {
+  color: #2e7d32;
+}
+
+.codex-progress-bar {
+  width: 100%;
+  height: 9px;
+  background: #e6dac4;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1.5px solid #3e2723;
+}
+
+.codex-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #52b788 0%, #2d936c 100%);
+  transition: width 0.25s ease;
+}
+
+.codex-list {
+  overflow-y: auto;
+  padding: 10px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.codex-section-title {
+  font-size: 13px;
+  font-weight: 900;
+  color: #5d4037;
+  margin-bottom: 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.codex-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.codex-card {
+  background: #fffdf4;
+  border: 2px solid #5d4037;
+  border-radius: 8px;
+  padding: 8px 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  box-shadow: 0 2px 0 rgba(62, 39, 35, 0.2);
+}
+
+.codex-card.is-locked {
+  background: #f1e8d6;
+  border-color: #a89984;
+}
+
+.codex-card.is-rare:not(.is-locked) {
+  background: #fff9e2;
+  border-color: #d4961a;
+}
+
+.codex-thumb-wrap {
+  width: 68px;
+  height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.codex-thumb {
+  max-width: 64px;
+  max-height: 58px;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+
+.codex-card.is-locked .codex-thumb {
+  filter: brightness(0) opacity(0.28);
+}
+
+.codex-name {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #2c1e16;
+  margin-bottom: 3px;
+}
+
+.codex-times {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px;
+  margin-bottom: 4px;
+}
+
+.codex-time-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #efe3cc;
+  color: #5d4037;
+}
+
+.codex-quote {
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: #6d4c41;
 }
 

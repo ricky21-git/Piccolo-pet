@@ -145,7 +145,8 @@ export class PetManager {
       sunglassesMode: false,
       dailyTasks: this.createDefaultDailyTasks(),
       decayRemainderMs: 0,
-      poopRemainderMs: 0
+      poopRemainderMs: 0,
+      seenEncounters: []
     };
   }
 
@@ -272,7 +273,14 @@ export class PetManager {
           raw.dailyTasks && typeof raw.dailyTasks.date === 'string'
             ? { ...this.createDefaultDailyTasks(raw.dailyTasks.date), ...raw.dailyTasks }
             : this.createDefaultDailyTasks(),
-        poops: safePoops
+        poops: safePoops,
+        seenEncounters: Array.isArray(raw.seenEncounters)
+          ? Array.from(
+              new Set(
+                raw.seenEncounters.filter((id): id is string => typeof id === 'string' && id.length > 0)
+              )
+            )
+          : []
       };
 
       this.ensureDailyTasksCurrent();
@@ -517,6 +525,26 @@ export class PetManager {
     return { success: true, message: '🌳 繫好牽繩，出發去公園散步囉！' };
   }
 
+  /** 記錄已成功互動的戶外遭遇角色 ID（寫入 IndexedDB 圖鑑） */
+  recordSeenEncounter(encounterId: string): boolean {
+    if (!encounterId) return false;
+    if (!Array.isArray(this.state.seenEncounters)) {
+      this.state.seenEncounters = [];
+    }
+    if (this.state.seenEncounters.includes(encounterId)) {
+      return false;
+    }
+    this.state.seenEncounters.push(encounterId);
+    void this.save();
+    this.notify();
+    return true;
+  }
+
+  /** 取得已遇過的遭遇角色 ID 清單 */
+  getSeenEncounters(): string[] {
+    return Array.isArray(this.state.seenEncounters) ? [...this.state.seenEncounters] : [];
+  }
+
   /** 套用戶外散步戰利品與數值變化並寫入 IndexedDB */
   applyOutdoorResult(summary: OutdoorSummary): void {
     this.ensureDailyTasksCurrent();
@@ -528,8 +556,13 @@ export class PetManager {
     this.state.happiness = this.clamp(this.state.happiness + summary.happinessDelta);
     this.state.health = this.clamp(this.state.health + summary.healthDelta);
     this.state.hygiene = this.clamp(this.state.hygiene + summary.hygieneDelta);
-    // 散步微微消耗 5 點飽食度
-    this.state.hunger = this.clamp(this.state.hunger - 5);
+    // 散步基礎消耗 5 點飽食度，並合併互動獲得的點心飽食加成
+    const netHunger = (summary.hungerDelta ?? 0) - 5;
+    this.state.hunger = this.clamp(this.state.hunger + netHunger);
+    // 若遇見優雅貴賓犬等角色，小幅提升轉圈才藝熟練度
+    if (summary.skillDelta && summary.skillDelta > 0) {
+      this.state.skills.spin = this.clamp(this.state.skills.spin + summary.skillDelta);
+    }
     this.state.lastWalkAt = Date.now();
     void this.save();
     this.notify();
@@ -545,7 +578,8 @@ export class PetManager {
       unlockedBeds: [...this.state.unlockedBeds],
       skills: { ...this.state.skills },
       dailyTasks: { ...this.state.dailyTasks },
-      poops: this.state.poops.map((p) => ({ ...p }))
+      poops: this.state.poops.map((p) => ({ ...p })),
+      seenEncounters: [...(this.state.seenEncounters ?? [])]
     };
   }
 

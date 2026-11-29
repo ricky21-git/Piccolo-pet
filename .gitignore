@@ -15,8 +15,9 @@ npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
 
-# Raw audio sources (untrimmed originals)
+# Raw audio & image sources (untrimmed originals)
 raw_sounds/
+raw_encounters/
 
 # Editor / OS
 .vscode/

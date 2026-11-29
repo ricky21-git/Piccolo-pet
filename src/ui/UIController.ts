@@ -21,6 +21,11 @@ import type {
   SkillId
 } from '../types/pet';
 import type { OutdoorEventPayload } from '../scenes/OutdoorScene';
+import {
+  ENCOUNTER_CONFIGS,
+  getEncounterAssetUrl,
+  type EncounterCategory
+} from '../data/encounters';
 
 const INSTALL_BANNER_DISMISSED_KEY = 'pixel_pet_install_banner_dismissed';
 
@@ -59,16 +64,25 @@ export class UIController {
   private companionDaysEl = document.getElementById('companion-days')!;
   private tasksBtn = document.getElementById('btn-tasks')!;
   private taskDotEl = document.getElementById('task-dot')!;
+  private codexBtn = document.getElementById('btn-codex')!;
+  private codexMiniCountEl = document.getElementById('codex-mini-count')!;
   private coinBadge = document.getElementById('coin-badge')!;
   private sunglassesBtn = document.getElementById('btn-sunglasses')!;
   private muteBtn = document.getElementById('btn-mute')!;
   private settingsBtn = document.getElementById('btn-settings')!;
   private floatingLayer = document.getElementById('floating-text-layer')!;
 
-  // 今日任務與設定備份彈窗 DOM
+  // 今日任務、公園圖鑑與設定備份彈窗 DOM
   private tasksModal = document.getElementById('tasks-modal')!;
   private tasksBackdrop = document.getElementById('tasks-backdrop')!;
   private tasksCloseBtn = document.getElementById('btn-tasks-close')!;
+  private codexModal = document.getElementById('codex-modal')!;
+  private codexBackdrop = document.getElementById('codex-backdrop')!;
+  private codexCloseBtn = document.getElementById('btn-codex-close')!;
+  private codexProgressTextEl = document.getElementById('codex-progress-text')!;
+  private codexProgressPctEl = document.getElementById('codex-progress-pct')!;
+  private codexProgressFillEl = document.getElementById('codex-progress-fill')!;
+  private codexListEl = document.getElementById('codex-list')!;
   private settingsModal = document.getElementById('settings-modal')!;
   private settingsBackdrop = document.getElementById('settings-backdrop')!;
   private settingsCloseBtn = document.getElementById('btn-settings-close')!;
@@ -128,13 +142,20 @@ export class UIController {
   private bathHudLabelEl = document.getElementById('bath-hud-label')!;
   private bathHudFillEl = document.getElementById('bath-hud-fill')!;
 
-  // 戶外散步高解析度 HUD / 事件卡 / 結算卡
+  // 戶外散步高解析度 HUD / 事件卡 / 遭遇氣泡 / 結算卡
   private outdoorHudEl = document.getElementById('outdoor-hud')!;
   private odTimerEl = document.getElementById('od-timer')!;
   private outdoorEventEl = document.getElementById('outdoor-event')!;
   private odEventTitleEl = document.getElementById('od-event-title')!;
   private odEventDescEl = document.getElementById('od-event-desc')!;
   private odActionBtn = document.getElementById('btn-od-action')!;
+  private outdoorEncounterEl = document.getElementById('outdoor-encounter-bubble')!;
+  private odEncCardEl = document.getElementById('od-enc-card')!;
+  private odEncNameEl = document.getElementById('od-enc-name')!;
+  private odEncHintEl = document.getElementById('od-enc-hint')!;
+  private odEncTextEl = document.getElementById('od-enc-text')!;
+  private odEncBadgesEl = document.getElementById('od-enc-badges')!;
+  private odEncBarFillEl = document.getElementById('od-enc-bar-fill')!;
   private outdoorResultEl = document.getElementById('outdoor-result')!;
   private odResultStatsEl = document.getElementById('od-result-stats')!;
   private odHomeBtn = document.getElementById('btn-od-home')!;
@@ -152,6 +173,7 @@ export class UIController {
     this.bindOutdoorOverlay();
     this.bindTrainingAndShake();
     this.bindDailyTasksAndSettings();
+    this.bindCodexModal();
     this.setupInstallBanner();
 
     this.petManager.subscribe((state, mood) => {
@@ -186,10 +208,12 @@ export class UIController {
       // 底部按鈕列顯示／隱藏會改變舞台大小，需通知 Phaser 重新計算畫布尺寸
       this.refreshGameScale();
       this.outdoorEventEl.classList.add('hidden');
+      this.outdoorEncounterEl.classList.add('hidden');
       this.outdoorResultEl.classList.add('hidden');
       if (inOutdoor) {
         this.closeShop();
         this.trainingModal.classList.add('hidden');
+        this.codexModal.classList.add('hidden');
       }
     });
 
@@ -209,6 +233,79 @@ export class UIController {
       this.showToast(toastMsg);
     });
 
+    this.game.events.on('outdoor-event-cancel', () => {
+      this.outdoorEventEl.classList.add('hidden');
+      this.outdoorEncounterEl.classList.add('hidden');
+    });
+
+    // 高解析度特殊遭遇互動氣泡（支援點擊、杜賓犬長按安撫與結果徽章展示）
+    this.outdoorEncounterEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.game.events.emit('outdoor-encounter-pointerdown');
+    });
+    const endEncounterHold = () => {
+      this.game.events.emit('outdoor-encounter-pointerup');
+    };
+    this.outdoorEncounterEl.addEventListener('pointerup', endEncounterHold);
+    this.outdoorEncounterEl.addEventListener('pointerleave', endEncounterHold);
+    this.outdoorEncounterEl.addEventListener('pointercancel', endEncounterHold);
+
+    this.game.events.on(
+      'outdoor-encounter-show',
+      (payload: {
+        name: string;
+        text: string;
+        hint: string;
+        theme: 'normal' | 'rare' | 'obstacle';
+        isHold: boolean;
+        initialPct: number;
+      }) => {
+        this.odEncCardEl.classList.remove('is-rare', 'is-obstacle', 'is-hold');
+        if (payload.theme === 'rare') this.odEncCardEl.classList.add('is-rare');
+        if (payload.theme === 'obstacle') this.odEncCardEl.classList.add('is-obstacle');
+        if (payload.isHold) this.odEncCardEl.classList.add('is-hold');
+
+        this.odEncNameEl.textContent = payload.name;
+        this.odEncHintEl.textContent = payload.hint;
+        this.odEncTextEl.textContent = payload.text;
+        this.odEncBadgesEl.innerHTML = '';
+        this.odEncBadgesEl.classList.add('hidden');
+        this.odEncBarFillEl.style.width = `${Math.max(0, Math.min(100, payload.initialPct))}%`;
+        this.outdoorEncounterEl.classList.remove('hidden');
+      }
+    );
+
+    this.game.events.on('outdoor-encounter-progress', (pct: number) => {
+      this.odEncBarFillEl.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+    });
+
+    this.game.events.on(
+      'outdoor-encounter-result',
+      (payload: {
+        text: string;
+        hint: string;
+        badges: Array<{ text: string; tone: 'good' | 'coin' | 'warn' }>;
+        barPct: number;
+      }) => {
+        this.odEncTextEl.textContent = payload.text;
+        this.odEncHintEl.textContent = payload.hint;
+        this.odEncBarFillEl.style.width = `${Math.max(0, Math.min(100, payload.barPct))}%`;
+        if (payload.badges.length > 0) {
+          this.odEncBadgesEl.innerHTML = payload.badges
+            .map((b) => `<span class="od-enc-badge tone-${b.tone}">${b.text}</span>`)
+            .join('');
+          this.odEncBadgesEl.classList.remove('hidden');
+        } else {
+          this.odEncBadgesEl.innerHTML = '';
+          this.odEncBadgesEl.classList.add('hidden');
+        }
+      }
+    );
+
+    this.game.events.on('outdoor-encounter-hide', () => {
+      this.outdoorEncounterEl.classList.add('hidden');
+    });
+
     this.odActionBtn.addEventListener('click', () => {
       this.soundManager.playClick();
       this.game.events.emit('outdoor-event-action');
@@ -225,10 +322,16 @@ export class UIController {
           `<div class="mg-stat-row"><span>額外戰利品</span><strong class="mg-val-score">🦴 潔牙骨 ×${summary.dentalBones}</strong></div>`
         );
       }
-      const statParts = [`心情 +${summary.happinessDelta}`];
+      const statParts = [
+        `心情 ${summary.happinessDelta >= 0 ? '+' : ''}${summary.happinessDelta}`
+      ];
       if (summary.healthDelta !== 0) statParts.push(`健康 ${summary.healthDelta > 0 ? '+' : ''}${summary.healthDelta}`);
       if (summary.hygieneDelta !== 0) statParts.push(`清潔 ${summary.hygieneDelta > 0 ? '+' : ''}${summary.hygieneDelta}`);
-      statParts.push('飽食 -5');
+      const netHunger = (summary.hungerDelta ?? 0) - 5;
+      statParts.push(`飽食 ${netHunger >= 0 ? '+' : ''}${netHunger}`);
+      if (summary.skillDelta && summary.skillDelta > 0) {
+        statParts.push(`才藝 +${summary.skillDelta}`);
+      }
       rows.push(`<div class="mg-stat-sub">${statParts.join('　・　')}</div>`);
 
       this.odResultStatsEl.innerHTML = rows.join('');
@@ -644,6 +747,10 @@ export class UIController {
     this.coinBadge.textContent = `🪙 ${state.coins}`;
     this.shopCoinsEl.textContent = `🪙 ${state.coins}`;
 
+    const seenSet = new Set(state.seenEncounters ?? []);
+    const foundCodex = ENCOUNTER_CONFIGS.filter((item) => seenSet.has(item.id)).length;
+    this.codexMiniCountEl.textContent = `${foundCodex}/${ENCOUNTER_CONFIGS.length}`;
+
     this.muteBtn.textContent = state.isMuted ? '🔇' : '🔊';
     this.muteBtn.classList.toggle('is-muted', state.isMuted);
     this.soundManager.setMuted(state.isMuted);
@@ -954,6 +1061,95 @@ export class UIController {
         }
       }
     }
+  }
+
+  /** 綁定頂部「📖 圖鑑」按鈕與公園遭遇圖鑑彈窗 */
+  private bindCodexModal(): void {
+    const closeCodex = () => {
+      this.codexModal.classList.add('hidden');
+    };
+
+    this.codexBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      this.renderCodex();
+      this.codexModal.classList.remove('hidden');
+    });
+
+    this.codexBackdrop.addEventListener('click', closeCodex);
+    this.codexCloseBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      closeCodex();
+    });
+  }
+
+  /** 渲染公園遭遇圖鑑（已遇過顯示原圖與互動台詞，未遇過顯示剪影與出現時段提示） */
+  private renderCodex(): void {
+    const seenSet = new Set(this.petManager.getSeenEncounters());
+    const total = ENCOUNTER_CONFIGS.length;
+    const found = ENCOUNTER_CONFIGS.filter((item) => seenSet.has(item.id)).length;
+    const pct = total > 0 ? Math.round((found / total) * 100) : 0;
+
+    this.codexProgressTextEl.textContent = `已收集 ${found} / ${total} 種公園夥伴`;
+    this.codexProgressPctEl.textContent = `${pct}%`;
+    this.codexProgressFillEl.style.width = `${pct}%`;
+    this.codexMiniCountEl.textContent = `${found}/${total}`;
+
+    const sections: Array<{ key: EncounterCategory; title: string }> = [
+      { key: 'dog', title: '🐕 公園狗狗' },
+      { key: 'critter', title: '🐿️ 公園小生物' },
+      { key: 'rare', title: '✨ 時段限定彩蛋' },
+      { key: 'obstacle', title: '⚠️ 公園干擾物' }
+    ];
+
+    const periodLabels: Record<'day' | 'dusk' | 'night', string> = {
+      day: '☀️白天',
+      dusk: '🌇黃昏',
+      night: '🌙夜晚'
+    };
+
+    const htmlParts: string[] = [];
+
+    for (const sec of sections) {
+      const items = ENCOUNTER_CONFIGS.filter((c) => c.category === sec.key);
+      const secFound = items.filter((c) => seenSet.has(c.id)).length;
+      const cards = items
+        .map((item) => {
+          const unlocked = seenSet.has(item.id);
+          const timeTags = item.timeOfDay
+            .map((t) => `<span class="codex-time-tag">${periodLabels[t]}</span>`)
+            .join('');
+          const cardClasses = [
+            'codex-card',
+            unlocked ? '' : 'is-locked',
+            item.category === 'rare' ? 'is-rare' : ''
+          ]
+            .filter(Boolean)
+            .join(' ');
+          return `
+            <div class="${cardClasses}">
+              <div class="codex-thumb-wrap">
+                <img class="codex-thumb" src="${getEncounterAssetUrl(item.id)}" alt="${unlocked ? item.name : '尚未遇見'}" loading="lazy" />
+              </div>
+              <div class="codex-name">${unlocked ? item.name : '？？？'}</div>
+              <div class="codex-times">${timeTags}</div>
+              <div class="codex-quote">${unlocked ? item.successBubble : '散步時找找看吧！'}</div>
+            </div>
+          `;
+        })
+        .join('');
+
+      htmlParts.push(`
+        <section class="codex-section">
+          <div class="codex-section-title">
+            <span>${sec.title}</span>
+            <span>${secFound} / ${items.length}</span>
+          </div>
+          <div class="codex-grid">${cards}</div>
+        </section>
+      `);
+    }
+
+    this.codexListEl.innerHTML = htmlParts.join('');
   }
 
   private updateBar(valEl: HTMLElement, barEl: HTMLElement, value: number): void {
