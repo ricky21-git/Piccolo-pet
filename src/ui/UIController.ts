@@ -183,6 +183,8 @@ export class UIController {
     this.game.events.on('outdoor-state', (inOutdoor: boolean) => {
       this.controlsDock.classList.toggle('hidden', inOutdoor);
       this.outdoorHudEl.classList.toggle('hidden', !inOutdoor);
+      // 底部按鈕列顯示／隱藏會改變舞台大小，需通知 Phaser 重新計算畫布尺寸
+      this.refreshGameScale();
       this.outdoorEventEl.classList.add('hidden');
       this.outdoorResultEl.classList.add('hidden');
       if (inOutdoor) {
@@ -355,11 +357,23 @@ export class UIController {
     });
   }
 
+  /**
+   * 版面變動後（例如底部按鈕列切換），等瀏覽器排版完成再讓 Phaser 重新量測父容器。
+   * Phaser 只監聽 window resize，DOM 內部尺寸改變它不會即時知道（iOS 尤其明顯）。
+   */
+  private refreshGameScale(): void {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => this.game.scale.refresh());
+    });
+  }
+
   /** 綁定小遊戲原生高解析度 HUD 與結算視窗事件 */
   private bindMiniGameOverlay(): void {
     this.game.events.on('minigame-state', (inMiniGame: boolean) => {
       this.controlsDock.classList.toggle('hidden', inMiniGame);
       this.miniGameHud.classList.toggle('hidden', !inMiniGame);
+      // 底部按鈕列顯示／隱藏會改變舞台大小，需通知 Phaser 重新計算畫布尺寸
+      this.refreshGameScale();
       this.miniGameResult.classList.add('hidden');
 
       if (inMiniGame) {

@@ -23,7 +23,9 @@ export function createGameConfig(parent: HTMLElement): Phaser.Types.Core.GameCon
     antialias: false,
     scale: {
       mode: Phaser.Scale.FIT,
-      autoCenter: Phaser.Scale.CENTER_BOTH,
+      // 置中交給 CSS（.game-container 的 flex 置中）處理；
+      // 若同時開 CENTER_BOTH，Phaser 會再加 margin，與 flex 置中疊加後畫面會偏右、左側出現黑塊
+      autoCenter: Phaser.Scale.NO_CENTER,
       width: GAME_WIDTH,
       height: GAME_HEIGHT
     },

@@ -43,6 +43,18 @@ async function bootstrap(): Promise<void> {
   // 3. 建立 Phaser 遊戲實例（pixelArt: true, roundPixels: true）
   const game = new Phaser.Game(createGameConfig(container));
 
+  // 3-1. iOS 視窗尺寸校正：旋轉、回前台、視窗高度變化時，
+  //      把被推走的頁面捲回原點，並讓 Phaser 重新量測畫布，避免畫面縮小／偏移
+  const fixViewport = (): void => {
+    window.scrollTo(0, 0);
+    requestAnimationFrame(() => game.scale.refresh());
+  };
+  window.visualViewport?.addEventListener('resize', fixViewport);
+  window.addEventListener('orientationchange', () => window.setTimeout(fixViewport, 300));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') fixViewport();
+  });
+
   // 4. 建立 UI 控制器
   const ui = new UIController(petManager, soundManager, game);
 

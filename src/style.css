@@ -29,7 +29,9 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: radial-gradient(circle at top, #232846 0%, var(--bg-outer) 75%);
+  /* 先鋪一層實色底，iOS 視窗高度計算異常時露出的區域也不會是白色 */
+  background-color: var(--bg-outer);
+  background-image: radial-gradient(circle at top, #232846 0%, var(--bg-outer) 75%);
   color: var(--text-main);
   font-family: "Cubic 11", "DotGothic16", "Courier New", "Noto Sans TC", "PingFang TC", monospace;
   /* 手機防誤觸：禁止選取文字、長按選單與雙擊縮放 */
@@ -43,6 +45,8 @@ body {
 .app-shell {
   width: 100%;
   max-width: 430px;
+  /* 舊版瀏覽器 fallback 用 100%，支援 dvh 的再覆蓋 */
+  height: 100%;
   height: 100dvh;
   margin: 0 auto;
   display: flex;
