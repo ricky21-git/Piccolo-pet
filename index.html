@@ -238,6 +238,32 @@
             </button>
           </div>
         </div>
+
+        <!-- 和公園好朋友一起跑步：高解析度 HUD / 結算卡 -->
+        <div id="run-hud" class="minigame-hud hidden">
+          <div class="minigame-hud-bar run-hud-bar">
+            <span id="run-timer" class="mg-timer">⏱ 25s</span>
+            <span id="run-distance" class="mg-score">📏 0m</span>
+            <span id="run-bones" class="run-hud-bones">🦴 0</span>
+            <span id="run-hearts" class="run-hud-hearts">❤️❤️❤️</span>
+          </div>
+          <div id="run-hint" class="mg-hint">👆 點擊畫面跳躍，閃過障礙、吃骨頭！</div>
+        </div>
+
+        <div id="run-result" class="minigame-result hidden" role="dialog" aria-modal="true">
+          <div class="mg-result-panel">
+            <div id="run-result-title" class="mg-result-title">🏁 跑步完成！</div>
+            <div id="run-result-stats" class="mg-result-stats"></div>
+            <div class="mg-result-actions">
+              <button id="btn-run-replay" class="mg-action-btn mg-btn-replay" type="button">
+                再跑一次
+              </button>
+              <button id="btn-run-exit" class="mg-action-btn mg-btn-exit" type="button">
+                🏠 回家
+              </button>
+            </div>
+          </div>
+        </div>
       </main>
 
       <!-- 底部像素風互動按鈕區（日常 5 鍵 + 賺金幣 / 散步 / 訓練 / 商店） -->
@@ -584,6 +610,31 @@
       </div>
 
       <!-- 公園遭遇圖鑑彈窗（Park Encounter Codex Modal） -->
+      <!-- 出門選單：公園散步 / 和已遇見的狗狗一起跑步 -->
+      <div id="outing-modal" class="shop-modal hidden" role="dialog" aria-modal="true" aria-label="出門選單">
+        <div class="shop-backdrop" id="outing-backdrop"></div>
+        <div class="shop-panel codex-panel outing-panel">
+          <div class="shop-header">
+            <span class="shop-title">🌳 要去公園做什麼？</span>
+            <button id="btn-outing-close" class="shop-close-btn" type="button" aria-label="關閉出門選單">
+              ✕
+            </button>
+          </div>
+          <div class="outing-body">
+            <button id="btn-outing-walk" class="outing-walk-btn" type="button">
+              <span class="outing-walk-title">🚶 公園散步</span>
+              <span class="outing-walk-desc">20 秒悠閒散步，隨機遇見新朋友</span>
+            </button>
+            <div class="codex-section-title outing-run-title">
+              <span>🏃 找狗狗一起跑步</span>
+              <span id="outing-run-count">0 / 14</span>
+            </div>
+            <div class="outing-run-desc">在散步中遇見過的狗狗，就能邀請牠一起跑步！每隻狗狗都有不同特長。</div>
+            <div id="outing-buddy-grid" class="codex-grid outing-buddy-grid"></div>
+          </div>
+        </div>
+      </div>
+
       <div id="codex-modal" class="shop-modal hidden" role="dialog" aria-modal="true" aria-label="公園遭遇圖鑑">
         <div class="shop-backdrop" id="codex-backdrop"></div>
         <div class="shop-panel codex-panel">

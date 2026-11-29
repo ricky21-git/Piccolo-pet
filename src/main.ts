@@ -36,6 +36,15 @@ async function bootstrap(): Promise<void> {
   const petManager = new PetManager();
   const offlineSummary = await petManager.init();
 
+  // 開發用：網址加上 ?unlockDogs 一次解鎖全部狗狗（僅 npm run dev 生效，正式版會被移除）
+  if (import.meta.env.DEV && new URLSearchParams(window.location.search).has('unlockDogs')) {
+    const { getRunBuddyCandidates } = await import('./data/runBuddies');
+    for (const dog of getRunBuddyCandidates()) {
+      petManager.recordSeenEncounter(dog.id);
+    }
+    console.info('[DEV] 已解鎖全部狗狗');
+  }
+
   // 2. 初始化 8-bit Web Audio 音效系統並綁定 iOS 首次觸控自動解鎖
   const soundManager = new SoundManager(petManager.getState().isMuted);
   soundManager.bindAutoUnlock();

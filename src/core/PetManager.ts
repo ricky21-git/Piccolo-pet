@@ -13,6 +13,8 @@ import type {
   PetSkills,
   PetState,
   PoopPosition,
+  RunResult,
+  RunSummary,
   ShopItemId,
   SkillId,
   ThoughtType,
@@ -146,7 +148,9 @@ export class PetManager {
       dailyTasks: this.createDefaultDailyTasks(),
       decayRemainderMs: 0,
       poopRemainderMs: 0,
-      seenEncounters: []
+      seenEncounters: [],
+      runBuddyCounts: {},
+      bestRunDistance: 0
     };
   }
 
@@ -280,7 +284,12 @@ export class PetManager {
                 raw.seenEncounters.filter((id): id is string => typeof id === 'string' && id.length > 0)
               )
             )
-          : []
+          : [],
+        runBuddyCounts: this.sanitizeRunBuddyCounts(raw.runBuddyCounts),
+        bestRunDistance:
+          typeof raw.bestRunDistance === 'number' && raw.bestRunDistance > 0
+            ? Math.floor(raw.bestRunDistance)
+            : 0
       };
 
       this.ensureDailyTasksCurrent();
@@ -568,6 +577,62 @@ export class PetManager {
     this.notify();
   }
 
+  /** 檢查是否可以和指定狗狗一起跑步 */
+  canGoRun(buddyId: string): ActionResult {
+    const base = this.canGoOutdoor();
+    if (!base.success) return base;
+    if (this.state.hunger < 30) {
+      return { success: false, message: '跑步很耗體力，肚子要飽一點（飽食 30 以上）再出發！' };
+    }
+    if (!(this.state.seenEncounters ?? []).includes(buddyId)) {
+      return { success: false, message: '還沒在公園遇見這隻狗狗，先去散步認識牠吧！' };
+    }
+    return { success: true, message: '🏃 熱身完畢，和好朋友一起衝刺吧！' };
+  }
+
+  /** 取得與指定狗狗一起跑步的次數 */
+  getRunBuddyCount(buddyId: string): number {
+    return this.state.runBuddyCounts?.[buddyId] ?? 0;
+  }
+
+  /** 套用跑步結算（算入今日外出任務）並寫入 IndexedDB */
+  applyRunResult(summary: RunSummary): RunResult {
+    this.ensureDailyTasksCurrent();
+    this.state.dailyTasks.walkCount += 1;
+    this.state.coins = Math.max(0, this.state.coins + summary.coins);
+    this.state.happiness = this.clamp(this.state.happiness + summary.happinessDelta);
+    this.state.health = this.clamp(this.state.health + summary.healthDelta);
+    this.state.hygiene = this.clamp(this.state.hygiene + summary.hygieneDelta);
+    this.state.hunger = this.clamp(this.state.hunger + summary.hungerDelta);
+
+    if (!this.state.runBuddyCounts) this.state.runBuddyCounts = {};
+    const buddyRunCount = (this.state.runBuddyCounts[summary.buddyId] ?? 0) + 1;
+    this.state.runBuddyCounts[summary.buddyId] = buddyRunCount;
+
+    const isNewRecord = summary.distance > (this.state.bestRunDistance ?? 0);
+    if (isNewRecord) this.state.bestRunDistance = summary.distance;
+
+    this.state.lastWalkAt = Date.now();
+    void this.save();
+    this.notify();
+
+    return {
+      ...summary,
+      isNewRecord,
+      bestDistance: this.state.bestRunDistance,
+      buddyRunCount
+    };
+  }
+
+  private sanitizeRunBuddyCounts(raw: unknown): Record<string, number> {
+    const result: Record<string, number> = {};
+    if (!raw || typeof raw !== 'object') return result;
+    for (const [id, count] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof count === 'number' && count > 0) result[id] = Math.floor(count);
+    }
+    return result;
+  }
+
   /** 取得目前狀態唯讀副本 */
   getState(): PetState {
     this.ensureDailyTasksCurrent();
@@ -579,7 +644,8 @@ export class PetManager {
       skills: { ...this.state.skills },
       dailyTasks: { ...this.state.dailyTasks },
       poops: this.state.poops.map((p) => ({ ...p })),
-      seenEncounters: [...(this.state.seenEncounters ?? [])]
+      seenEncounters: [...(this.state.seenEncounters ?? [])],
+      runBuddyCounts: { ...(this.state.runBuddyCounts ?? {}) }
     };
   }
 

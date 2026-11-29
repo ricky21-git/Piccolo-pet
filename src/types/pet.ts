@@ -167,6 +167,10 @@ export interface PetState {
   poopRemainderMs: number;
   /** 戶外散步已遇過並互動成功的遭遇角色 ID 圖鑑 */
   seenEncounters: string[];
+  /** 與各隻狗狗一起跑步的次數（好友度） */
+  runBuddyCounts: Record<string, number>;
+  /** 跑步最佳距離紀錄（公尺） */
+  bestRunDistance: number;
 }
 
 /** 別名：方便與 PetData 命名對齊 */
@@ -203,6 +207,32 @@ export interface OfflineSummary {
 }
 
 /** 小遊戲結算結果 */
+/** 跑步單局結算 */
+export interface RunSummary {
+  buddyId: string;
+  /** 跑出的距離（公尺） */
+  distance: number;
+  bones: number;
+  /** 成功跳過的障礙數 */
+  clears: number;
+  heartsLeft: number;
+  /** 是否跑滿全程（愛心未用完） */
+  completed: boolean;
+  coins: number;
+  happinessDelta: number;
+  healthDelta: number;
+  hygieneDelta: number;
+  hungerDelta: number;
+}
+
+/** 跑步結算寫入存檔後的附加資訊 */
+export interface RunResult extends RunSummary {
+  isNewRecord: boolean;
+  bestDistance: number;
+  /** 寫入後與該夥伴一起跑步的累計次數 */
+  buddyRunCount: number;
+}
+
 export interface MiniGameSummary {
   score: number;
   earnedCoins: number;

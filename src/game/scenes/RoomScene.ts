@@ -174,6 +174,7 @@ export class RoomScene extends Phaser.Scene {
     this.game.events.on('refresh-daynight', this.handleRefreshDayNight, this);
     this.game.events.on('start-minigame', this.handleStartMiniGame, this);
     this.game.events.on('start-outdoor', this.handleStartOutdoor, this);
+    this.game.events.on('start-run', this.handleStartRun, this);
     this.game.events.on('bed-upgraded', this.playBedCelebration, this);
     this.game.events.on('train-skill', this.handleTrainSkill, this);
     this.game.events.on('shake-pet', this.handleShakePet, this);
@@ -187,6 +188,7 @@ export class RoomScene extends Phaser.Scene {
       this.game.events.off('refresh-daynight', this.handleRefreshDayNight, this);
       this.game.events.off('start-minigame', this.handleStartMiniGame, this);
       this.game.events.off('start-outdoor', this.handleStartOutdoor, this);
+      this.game.events.off('start-run', this.handleStartRun, this);
       this.game.events.off('bed-upgraded', this.playBedCelebration, this);
       this.game.events.off('train-skill', this.handleTrainSkill, this);
       this.game.events.off('shake-pet', this.handleShakePet, this);
@@ -279,6 +281,15 @@ export class RoomScene extends Phaser.Scene {
     this.clearAttentionBubble();
     this.isPlayingAction = false;
     this.scene.start('OutdoorScene');
+  }
+
+  private handleStartRun(buddyId: string): void {
+    this.soundManager?.stopSnoreLoop();
+    this.exitBathMode(false);
+    this.stopHoldPetting();
+    this.clearAttentionBubble();
+    this.isPlayingAction = false;
+    this.scene.start('RunScene', { buddyId });
   }
 
   // ==================== 家中專屬小窩（4 款像素風造型繪製） ====================

@@ -1815,3 +1815,143 @@ body {
   color: #6d4c41;
 }
 
+
+/* ==================== 出門選單（散步 / 一起跑步） ==================== */
+.outing-body {
+  overflow-y: auto;
+  padding: 10px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.outing-walk-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 12px;
+  font-family: inherit;
+  text-align: left;
+  color: #ffffff;
+  background: linear-gradient(180deg, #46c77c 0%, #269454 100%);
+  border: 2px solid #12522d;
+  border-radius: 8px;
+  box-shadow: 0 4px 0 #12522d;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.outing-walk-btn:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #12522d;
+}
+
+.outing-walk-title {
+  font-size: 15px;
+  font-weight: 900;
+  text-shadow: 0 1.5px 0 rgba(0, 0, 0, 0.45);
+}
+
+.outing-walk-desc {
+  font-size: 11.5px;
+  font-weight: 700;
+  opacity: 0.95;
+}
+
+.outing-run-title {
+  margin: 6px 0 0;
+}
+
+.outing-run-desc {
+  font-size: 11px;
+  font-weight: 700;
+  color: #6d4c41;
+  line-height: 1.4;
+}
+
+.outing-buddy-card {
+  font-family: inherit;
+  color: inherit;
+}
+
+.outing-buddy-card.is-pickable {
+  cursor: pointer;
+  touch-action: manipulation;
+  border-color: #e58e26;
+  box-shadow: 0 3px 0 #b85d00;
+}
+
+.outing-buddy-card.is-pickable:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #b85d00;
+}
+
+.outing-perk {
+  font-size: 11px;
+  font-weight: 900;
+  color: #b85d00;
+  margin-bottom: 2px;
+}
+
+.outing-run-times {
+  margin-top: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #2e7d32;
+}
+
+/* ==================== 跑步 HUD 與結算 ==================== */
+.run-hud-bar {
+  gap: 6px;
+  padding: 8px 10px;
+}
+
+.run-hud-bar .mg-timer,
+.run-hud-bar .mg-score {
+  font-size: 14px;
+}
+
+.run-hud-bones {
+  font-size: 14px;
+  font-weight: 900;
+  color: #fff9ec;
+  text-shadow: 1.5px 1.5px 0 var(--border-dark);
+}
+
+.run-hud-hearts {
+  font-size: 12px;
+  letter-spacing: -1px;
+  white-space: nowrap;
+}
+
+#run-hint {
+  max-width: 320px;
+  text-align: center;
+  line-height: 1.4;
+}
+
+.run-record-tag {
+  align-self: center;
+  padding: 3px 10px;
+  font-size: 12.5px;
+  font-weight: 900;
+  color: #6e3500;
+  background: #ffe680;
+  border: 2px solid #c77d0a;
+  border-radius: 999px;
+  animation: pixel-blink 0.8s steps(2, start) 3;
+}
+
+.run-best-line {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #8d6e63;
+}
+
+.run-friend-line {
+  font-size: 12px;
+  font-weight: 900;
+  color: #b85d00;
+}

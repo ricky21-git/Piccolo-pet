@@ -14,6 +14,7 @@ import type {
   MiniGameSummary,
   OutdoorSummary,
   PetActionType,
+  RunResult,
   PetMoodState,
   PetState,
   ShopCategory,
@@ -21,6 +22,13 @@ import type {
   SkillId
 } from '../types/pet';
 import type { OutdoorEventPayload } from '../scenes/OutdoorScene';
+import type { RunHudPayload } from '../scenes/RunScene';
+import {
+  getRunBuddyCandidates,
+  getRunBuddyConfig,
+  getRunBuddyTrait,
+  RUN_PERK_INFO
+} from '../data/runBuddies';
 import {
   ENCOUNTER_CONFIGS,
   getEncounterAssetUrl,
@@ -160,6 +168,26 @@ export class UIController {
   private odResultStatsEl = document.getElementById('od-result-stats')!;
   private odHomeBtn = document.getElementById('btn-od-home')!;
 
+  // 出門選單（散步／跑步）與跑步 HUD / 結算卡
+  private outingModal = document.getElementById('outing-modal')!;
+  private outingBackdrop = document.getElementById('outing-backdrop')!;
+  private outingCloseBtn = document.getElementById('btn-outing-close')!;
+  private outingWalkBtn = document.getElementById('btn-outing-walk')!;
+  private outingRunCountEl = document.getElementById('outing-run-count')!;
+  private outingBuddyGridEl = document.getElementById('outing-buddy-grid')!;
+  private runHudEl = document.getElementById('run-hud')!;
+  private runTimerEl = document.getElementById('run-timer')!;
+  private runDistanceEl = document.getElementById('run-distance')!;
+  private runBonesEl = document.getElementById('run-bones')!;
+  private runHeartsEl = document.getElementById('run-hearts')!;
+  private runHintEl = document.getElementById('run-hint')!;
+  private runResultEl = document.getElementById('run-result')!;
+  private runResultTitleEl = document.getElementById('run-result-title')!;
+  private runResultStatsEl = document.getElementById('run-result-stats')!;
+  private runReplayBtn = document.getElementById('btn-run-replay')!;
+  private runExitBtn = document.getElementById('btn-run-exit')!;
+  private runHintTimerId: number | null = null;
+
   constructor(petManager: PetManager, soundManager: SoundManager, game: Phaser.Game) {
     this.petManager = petManager;
     this.soundManager = soundManager;
@@ -171,6 +199,8 @@ export class UIController {
     this.bindMiniGameOverlay();
     this.bindRoomHudOverlays();
     this.bindOutdoorOverlay();
+    this.bindOutingModal();
+    this.bindRunOverlay();
     this.bindTrainingAndShake();
     this.bindDailyTasksAndSettings();
     this.bindCodexModal();
@@ -194,8 +224,15 @@ export class UIController {
       this.game.events.emit('start-outdoor');
     };
 
+    // 底部「散步」按鈕改為開啟出門選單（散步 / 一起跑步）
     this.outdoorBtn.addEventListener('click', () => {
       this.soundManager.playClick();
+      this.openOutingModal();
+    });
+
+    this.outingWalkBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      this.closeOutingModal();
       startOutdoor();
     });
 
@@ -342,6 +379,160 @@ export class UIController {
       this.soundManager.playClick();
       this.outdoorResultEl.classList.add('hidden');
       this.game.events.emit('outdoor-return-home');
+    });
+  }
+
+  /** 綁定出門選單的關閉與跑步夥伴選擇 */
+  private bindOutingModal(): void {
+    this.outingBackdrop.addEventListener('click', () => this.closeOutingModal());
+    this.outingCloseBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      this.closeOutingModal();
+    });
+
+    this.outingBuddyGridEl.addEventListener('click', (e) => {
+      const card = (e.target as HTMLElement).closest<HTMLElement>('[data-buddy-id]');
+      if (!card) return;
+      const buddyId = card.dataset.buddyId ?? '';
+      const check = this.petManager.canGoRun(buddyId);
+      if (!check.success) {
+        this.soundManager.playAlert();
+        this.showToast(check.message);
+        return;
+      }
+      this.soundManager.playClick();
+      this.closeOutingModal();
+      this.showToast(check.message);
+      this.game.events.emit('start-run', buddyId);
+    });
+  }
+
+  private openOutingModal(): void {
+    this.renderOutingBuddies();
+    this.outingModal.classList.remove('hidden');
+  }
+
+  private closeOutingModal(): void {
+    this.outingModal.classList.add('hidden');
+  }
+
+  /** 渲染跑步夥伴清單：已遇見的狗狗可點選，未遇見顯示剪影 */
+  private renderOutingBuddies(): void {
+    const seenSet = new Set(this.petManager.getSeenEncounters());
+    const state = this.petManager.getState();
+    const dogs = getRunBuddyCandidates();
+    const unlocked = dogs.filter((d) => seenSet.has(d.id));
+    this.outingRunCountEl.textContent = `${unlocked.length} / ${dogs.length}`;
+
+    // 已遇見的排前面，方便挑選
+    const sorted = [...unlocked, ...dogs.filter((d) => !seenSet.has(d.id))];
+    this.outingBuddyGridEl.innerHTML = sorted
+      .map((dog) => {
+        const isUnlocked = seenSet.has(dog.id);
+        const perk = RUN_PERK_INFO[getRunBuddyTrait(dog.id).perk];
+        const runCount = state.runBuddyCounts?.[dog.id] ?? 0;
+        if (!isUnlocked) {
+          return `
+            <div class="codex-card is-locked outing-buddy-card">
+              <div class="codex-thumb-wrap">
+                <img class="codex-thumb" src="${getEncounterAssetUrl(dog.id)}" alt="尚未遇見" loading="lazy" />
+              </div>
+              <div class="codex-name">？？？</div>
+              <div class="codex-quote">散步時遇見後解鎖</div>
+            </div>
+          `;
+        }
+        return `
+          <button type="button" class="codex-card outing-buddy-card is-pickable" data-buddy-id="${dog.id}">
+            <div class="codex-thumb-wrap">
+              <img class="codex-thumb" src="${getEncounterAssetUrl(dog.id)}" alt="${dog.name}" loading="lazy" />
+            </div>
+            <div class="codex-name">${dog.name}</div>
+            <div class="outing-perk">${perk.label}</div>
+            <div class="codex-quote">${perk.desc}</div>
+            <div class="outing-run-times">${runCount > 0 ? `🐾 一起跑過 ${runCount} 次` : '✨ 還沒一起跑過'}</div>
+          </button>
+        `;
+      })
+      .join('');
+  }
+
+  /** 綁定跑步模式的高解析度 HUD 與結算卡 */
+  private bindRunOverlay(): void {
+    this.game.events.on(
+      'run-state',
+      (inRun: boolean, info?: { buddyName: string; buddyId: string }) => {
+        this.controlsDock.classList.toggle('hidden', inRun);
+        this.runHudEl.classList.toggle('hidden', !inRun);
+        this.refreshGameScale();
+        this.runResultEl.classList.add('hidden');
+        if (!inRun) return;
+
+        this.closeShop();
+        this.closeOutingModal();
+        this.trainingModal.classList.add('hidden');
+        this.codexModal.classList.add('hidden');
+
+        const perk = info ? RUN_PERK_INFO[getRunBuddyTrait(info.buddyId).perk] : null;
+        this.runHintEl.textContent =
+          info && perk
+            ? `👆 點擊畫面跳躍！${info.buddyName}：${perk.label}（${perk.desc}）`
+            : '👆 點擊畫面跳躍，閃過障礙、吃骨頭！';
+        this.runHintEl.classList.remove('is-faded');
+        if (this.runHintTimerId !== null) window.clearTimeout(this.runHintTimerId);
+        this.runHintTimerId = window.setTimeout(() => {
+          this.runHintEl.classList.add('is-faded');
+        }, 3200);
+      }
+    );
+
+    this.game.events.on('run-hud-update', (hud: RunHudPayload) => {
+      this.runTimerEl.textContent = `⏱ ${hud.timeLeft}s`;
+      this.runTimerEl.classList.toggle('is-urgent', hud.timeLeft <= 5 && hud.timeLeft > 0);
+      this.runDistanceEl.textContent = `📏 ${hud.distance}m`;
+      this.runBonesEl.textContent = `🦴 ${hud.bones}`;
+      this.runHeartsEl.textContent = hud.hearts > 0 ? '❤️'.repeat(hud.hearts) : '💔';
+    });
+
+    this.game.events.on('run-result', (r: RunResult) => {
+      const buddyName = getRunBuddyConfig(r.buddyId)?.name ?? '好朋友';
+      this.runResultTitleEl.textContent = r.completed
+        ? `🏁 和${buddyName}跑完全程！`
+        : '💦 跑累了，休息一下吧…';
+
+      const rows: string[] = [
+        `<div class="mg-stat-row"><span>跑步距離</span><strong class="mg-val-score">${r.distance} m</strong></div>`,
+        `<div class="mg-stat-row"><span>吃到骨頭</span><strong class="mg-val-score">🦴 ×${r.bones}</strong></div>`,
+        `<div class="mg-stat-row"><span>跳過障礙</span><strong class="mg-val-score">${r.clears} 次</strong></div>`,
+        `<div class="mg-stat-row"><span>獲得金幣</span><strong class="mg-val-coin">+${r.coins} 🪙</strong></div>`,
+        r.isNewRecord
+          ? `<div class="run-record-tag">🏆 刷新最佳紀錄！</div>`
+          : `<div class="run-best-line">最佳紀錄 ${r.bestDistance} m</div>`
+      ];
+      const fmt = (label: string, v: number) => `${label} ${v >= 0 ? '+' : ''}${v}`;
+      const statParts = [
+        fmt('心情', r.happinessDelta),
+        fmt('健康', r.healthDelta),
+        fmt('清潔', r.hygieneDelta),
+        fmt('飽食', r.hungerDelta)
+      ];
+      rows.push(`<div class="mg-stat-sub">${statParts.join('　・　')}</div>`);
+      rows.push(`<div class="run-friend-line">🐾 和${buddyName}一起跑了 ${r.buddyRunCount} 次</div>`);
+
+      this.runResultStatsEl.innerHTML = rows.join('');
+      this.runResultEl.classList.remove('hidden');
+    });
+
+    this.runReplayBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      this.runResultEl.classList.add('hidden');
+      this.game.events.emit('run-replay');
+    });
+
+    this.runExitBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      this.runResultEl.classList.add('hidden');
+      this.game.events.emit('run-exit');
     });
   }
 
