@@ -60,3 +60,29 @@ export function bindResponsiveCamera(scene: Phaser.Scene): void {
     scene.scale.off(Phaser.Scale.Events.RESIZE, onResize);
   });
 }
+
+/** 把場景世界座標換算成佔 canvas 寬高的比例（給原生 DOM 疊層定位用） */
+export function worldToCanvasRatio(scene: Phaser.Scene, x: number, y: number): { rx: number; ry: number } {
+  const cam = scene.cameras.main;
+  return {
+    rx: ((x - cam.worldView.x) * cam.zoom) / scene.scale.width,
+    ry: ((y - cam.worldView.y) * cam.zoom) / scene.scale.height
+  };
+}
+
+export type FloatingTextTone = 'good' | 'coin' | 'warn';
+
+/** 在場景座標上方顯示原生 DOM 飄字（不受 canvas 縮放影響，文字保持清晰） */
+export function showSceneFloatingText(
+  scene: Phaser.Scene,
+  x: number,
+  y: number,
+  text: string,
+  tone: FloatingTextTone = 'good'
+): void {
+  const spawn = scene.registry.get('onFloatingText') as
+    | ((text: string, tone?: FloatingTextTone, rx?: number, ry?: number) => void)
+    | undefined;
+  const { rx, ry } = worldToCanvasRatio(scene, x, y);
+  spawn?.(text, tone, rx, ry);
+}

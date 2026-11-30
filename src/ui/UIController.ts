@@ -171,6 +171,11 @@ export class UIController {
   private mgStatSubEl = document.getElementById('mg-stat-sub')!;
   private gameMenuModal = document.getElementById('game-menu-modal')!;
   private bathBonusEl = document.getElementById('bath-bonus')!;
+  private stageWrapperEl = document.querySelector<HTMLElement>('.stage-wrapper')!;
+  private mgQuoteEl = document.getElementById('mg-quote')!;
+  private mgQuoteNameEl = document.getElementById('mg-quote-name')!;
+  private mgQuoteTextEl = document.getElementById('mg-quote-text')!;
+  private mgQuoteTimerIds: number[] = [];
   private bathBonusLeftEl = document.getElementById('bath-bonus-left')!;
   private bathBonusTimerId: number | null = null;
   private gameMenuBackdrop = document.getElementById('game-menu-backdrop')!;
@@ -456,6 +461,44 @@ export class UIController {
       this.showToast(check.message);
       this.game.events.emit('start-run', buddyId);
     });
+  }
+
+  /** 小遊戲角色台詞泡泡：rx / ry 是錨點佔 canvas 寬高的比例 */
+  private bindMiniGameQuote(): void {
+    const clearTimers = (): void => {
+      this.mgQuoteTimerIds.forEach((id) => window.clearTimeout(id));
+      this.mgQuoteTimerIds = [];
+    };
+    const hide = (): void => {
+      clearTimers();
+      this.mgQuoteEl.classList.add('hidden');
+    };
+
+    this.game.events.on(
+      'minigame-quote',
+      ({ name, quote, rare, rx, ry }: { name: string; quote: string; rare: boolean; rx: number; ry: number }) => {
+        clearTimers();
+        const canvasRect = this.game.canvas.getBoundingClientRect();
+        const stageRect = this.stageWrapperEl.getBoundingClientRect();
+        this.mgQuoteEl.style.left = `${canvasRect.left - stageRect.left + rx * canvasRect.width}px`;
+        this.mgQuoteEl.style.top = `${canvasRect.top - stageRect.top + ry * canvasRect.height}px`;
+        this.mgQuoteNameEl.textContent = name;
+        this.mgQuoteTextEl.textContent = quote;
+        this.mgQuoteEl.classList.toggle('is-rare', rare);
+        this.mgQuoteEl.classList.remove('is-fading', 'hidden');
+        // 重新觸發彈出動畫
+        this.mgQuoteEl.style.animation = 'none';
+        void this.mgQuoteEl.offsetWidth;
+        this.mgQuoteEl.style.animation = '';
+        this.mgQuoteTimerIds.push(
+          window.setTimeout(() => this.mgQuoteEl.classList.add('is-fading'), 1600),
+          window.setTimeout(hide, 1900)
+        );
+      }
+    );
+
+    this.game.events.on('minigame-state', hide);
+    this.game.events.on('minigame-result', hide);
   }
 
   /** 洗完澡後的泡泡戳戳樂邀請卡：8 秒沒回應自動收起 */
@@ -943,6 +986,7 @@ export class UIController {
   /** 綁定小遊戲原生高解析度 HUD 與結算視窗事件 */
   private bindMiniGameOverlay(): void {
     this.bindBathBonusOffer();
+    this.bindMiniGameQuote();
 
     this.game.events.on('minigame-state', (inMiniGame: boolean, gameId: MiniGameId = 'catch') => {
       this.controlsDock.classList.toggle('hidden', inMiniGame);

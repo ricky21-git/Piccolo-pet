@@ -2134,3 +2134,53 @@ body {
   padding: 7px 0;
   font-size: 13px;
 }
+
+/* 小遊戲角色台詞泡泡：左下角對齊場景換算出的錨點 */
+.mg-quote {
+  position: absolute;
+  z-index: 22;
+  max-width: 230px;
+  padding: 6px 10px 7px;
+  background: #fffdf4;
+  color: #2c1e16;
+  border: 3px solid #3e2723;
+  border-radius: 8px;
+  box-shadow:
+    inset 0 0 0 2px #e5cfa8,
+    0 4px 0 rgba(31, 20, 17, 0.85);
+  transform: translateY(-100%);
+  pointer-events: none;
+  animation: modal-pop 0.16s ease-out;
+  transition: opacity 0.3s ease;
+}
+
+.mg-quote.is-rare {
+  background: #fff9e2;
+  border-color: #b7791f;
+}
+
+.mg-quote.is-fading {
+  opacity: 0;
+}
+
+/* 指向狗狗的小尾巴 */
+.mg-quote::before {
+  content: '';
+  position: absolute;
+  left: -9px;
+  bottom: 10px;
+  border: 6px solid transparent;
+  border-right-color: #3e2723;
+}
+
+.mg-quote-name {
+  font-size: 12px;
+  font-weight: 900;
+  color: #8d6e63;
+}
+
+.mg-quote-text {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.4;
+}

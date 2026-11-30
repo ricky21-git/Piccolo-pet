@@ -1,7 +1,14 @@
 import Phaser from 'phaser';
 import { attachOutfitLayer } from '../managers/OutfitManager';
 import type { PetManager } from '../core/PetManager';
-import { bindResponsiveCamera, GAME_HEIGHT, GAME_WIDTH } from '../game/config';
+import {
+  bindResponsiveCamera,
+  GAME_HEIGHT,
+  GAME_WIDTH,
+  showSceneFloatingText,
+  worldToCanvasRatio,
+  type FloatingTextTone
+} from '../game/config';
 import type { SoundManager } from '../managers/SoundManager';
 import { getMiniGameConfig } from '../data/miniGames';
 import { ENCOUNTER_CONFIGS, getEncounterTextureKey } from '../data/encounters';
@@ -71,7 +78,6 @@ export class MemoryScene extends Phaser.Scene {
   private combo = 0;
 
   private countdownEvent?: Phaser.Time.TimerEvent;
-  private quoteBubble?: Phaser.GameObjects.Container;
 
   private readonly petX = 52;
   private readonly petY = GAME_HEIGHT - 4;
@@ -94,7 +100,6 @@ export class MemoryScene extends Phaser.Scene {
     this.timeLeft = getMiniGameConfig(GAME_ID).durationSec;
     this.matchedPairs = 0;
     this.combo = 0;
-    this.quoteBubble = undefined;
 
     this.game.events.emit('minigame-state', true, GAME_ID);
     this.emitHud();
@@ -291,7 +296,7 @@ export class MemoryScene extends Phaser.Scene {
     });
     const midX = (a.container.x + b.container.x) / 2;
     const midY = (a.container.y + b.container.y) / 2;
-    this.spawnScorePopup(midX, midY, `+${points}`, a.face.rare ? '#ffe680' : '#7bed9f');
+    this.spawnScorePopup(midX, midY, `+${points}`, a.face.rare ? 'coin' : 'good');
     this.cheerPet(a.face);
     this.emitHud();
 
@@ -340,42 +345,9 @@ export class MemoryScene extends Phaser.Scene {
       ease: 'Quad.easeOut'
     });
 
-    this.quoteBubble?.destroy();
-    const text = this.add.text(0, 0, `${face.name}\n${face.quote}`, {
-      fontFamily: '"Cubic 11", "Courier New", monospace',
-      fontSize: '12px',
-      color: '#3e2723',
-      align: 'left',
-      lineSpacing: 2,
-      resolution: 2,
-      wordWrap: { width: 220, useAdvancedWrap: true }
-    });
-    const padX = 8;
-    const padY = 6;
-    const bw = text.width + padX * 2;
-    const bh = text.height + padY * 2;
-    const bg = this.add.graphics();
-    bg.fillStyle(0x3e2723, 1);
-    bg.fillRect(-2, -2, bw + 4, bh + 4);
-    bg.fillStyle(0xfdf6e3, 1);
-    bg.fillRect(0, 0, bw, bh);
-    // 指向狗狗的小尾巴
-    bg.fillStyle(0x3e2723, 1);
-    bg.fillRect(-8, bh / 2 - 3, 8, 6);
-    text.setPosition(padX, padY);
-
-    const bubble = this.add.container(this.petX + 40, GAME_HEIGHT - 8 - bh, [bg, text]).setDepth(40);
-    this.quoteBubble = bubble;
-    this.tweens.add({
-      targets: bubble,
-      alpha: 0,
-      delay: 1600,
-      duration: 300,
-      onComplete: () => {
-        if (this.quoteBubble === bubble) this.quoteBubble = undefined;
-        bubble.destroy();
-      }
-    });
+    // 台詞用原生 DOM 顯示，避免 canvas 縮放後文字模糊；錨點在狗狗右上方
+    const { rx, ry } = worldToCanvasRatio(this, this.petX + 40, this.petY - 12);
+    this.game.events.emit('minigame-quote', { name: face.name, quote: face.quote, rare: face.rare, rx, ry });
   }
 
   // ==================== 背景 / HUD / 結算 ====================
@@ -421,28 +393,10 @@ export class MemoryScene extends Phaser.Scene {
     });
   }
 
-  private spawnScorePopup(x: number, y: number, label: string, color: string): void {
-    const txt = this.add
-      .text(x, y, label, {
-        fontFamily: '"Courier New", monospace',
-        fontSize: '18px',
-        fontStyle: 'bold',
-        color,
-        stroke: '#0b0d17',
-        strokeThickness: 4,
-        resolution: 2
-      })
-      .setOrigin(0.5)
-      .setDepth(60);
-    this.tweens.add({
-      targets: txt,
-      y: y - 34,
-      alpha: 0,
-      duration: 650,
-      ease: 'Cubic.easeOut',
-      onComplete: () => txt.destroy()
-    });
+  private spawnScorePopup(x: number, y: number, label: string, tone: FloatingTextTone): void {
+    showSceneFloatingText(this, x, y, label, tone);
   }
+
 
   private finishGame(allMatched: boolean): void {
     if (this.isGameOver) return;
@@ -453,7 +407,7 @@ export class MemoryScene extends Phaser.Scene {
     if (allMatched && this.timeLeft > 0) {
       const bonus = this.timeLeft * TIME_BONUS_PER_SEC;
       this.score += bonus;
-      this.spawnScorePopup(GAME_WIDTH / 2, GAME_HEIGHT / 2, `⏱ +${bonus}`, '#ffe680');
+      this.spawnScorePopup(GAME_WIDTH / 2, GAME_HEIGHT / 2, `⏱ +${bonus}`, 'coin');
       this.emitHud();
     }
 

@@ -1,7 +1,13 @@
 import Phaser from 'phaser';
 import { attachOutfitLayer } from '../managers/OutfitManager';
 import type { PetManager } from '../core/PetManager';
-import { bindResponsiveCamera, GAME_HEIGHT, GAME_WIDTH } from '../game/config';
+import {
+  bindResponsiveCamera,
+  GAME_HEIGHT,
+  GAME_WIDTH,
+  showSceneFloatingText,
+  type FloatingTextTone
+} from '../game/config';
 import type { SoundManager } from '../managers/SoundManager';
 import { getMiniGameConfig } from '../data/miniGames';
 
@@ -307,7 +313,7 @@ export class BubbleScene extends Phaser.Scene {
     this.soundManager?.playPop(b.golden);
     if (b.golden) this.soundManager?.playHappyBark();
     this.spawnPopBurst(b.obj.x, b.obj.y, b.radius, b.golden);
-    this.spawnScorePopup(b.obj.x, b.obj.y, `+${points}`, b.golden ? '#ffe680' : '#ffffff');
+    this.spawnScorePopup(b.obj.x, b.obj.y, `+${points}`, b.golden ? 'coin' : 'good');
     b.obj.destroy();
     this.emitHud();
   }
@@ -375,7 +381,7 @@ export class BubbleScene extends Phaser.Scene {
     this.combo = 0;
     this.soundManager?.playWhine();
     this.cameras.main.shake(180, 0.01);
-    this.spawnScorePopup(this.biteX, this.biteY - 20, `-${FLEA_BITE_PENALTY}`, '#ff6b81');
+    this.spawnScorePopup(this.biteX, this.biteY - 20, `-${FLEA_BITE_PENALTY}`, 'warn');
     this.tweens.add({
       targets: this.pet,
       angle: { from: -6, to: 6 },
@@ -392,7 +398,7 @@ export class BubbleScene extends Phaser.Scene {
     if (idx >= 0) this.fleas.splice(idx, 1);
     this.score += FLEA_POINTS;
     this.soundManager?.playSqueak();
-    this.spawnScorePopup(f.obj.x, f.obj.y, `+${FLEA_POINTS}`, '#7bed9f');
+    this.spawnScorePopup(f.obj.x, f.obj.y, `+${FLEA_POINTS}`, 'good');
     const len = Math.hypot(dirX, dirY) || 1;
     this.tweens.add({
       targets: f.obj,
@@ -485,28 +491,10 @@ export class BubbleScene extends Phaser.Scene {
     });
   }
 
-  private spawnScorePopup(x: number, y: number, label: string, color: string): void {
-    const txt = this.add
-      .text(x, y, label, {
-        fontFamily: '"Courier New", monospace',
-        fontSize: '18px',
-        fontStyle: 'bold',
-        color,
-        stroke: '#0b0d17',
-        strokeThickness: 4,
-        resolution: 2
-      })
-      .setOrigin(0.5)
-      .setDepth(60);
-    this.tweens.add({
-      targets: txt,
-      y: y - 34,
-      alpha: 0,
-      duration: 600,
-      ease: 'Cubic.easeOut',
-      onComplete: () => txt.destroy()
-    });
+  private spawnScorePopup(x: number, y: number, label: string, tone: FloatingTextTone): void {
+    showSceneFloatingText(this, x, y, label, tone);
   }
+
 
   private finishGame(): void {
     this.isGameOver = true;
