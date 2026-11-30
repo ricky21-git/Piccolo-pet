@@ -2,15 +2,17 @@ import Phaser from 'phaser';
 import { BubbleScene } from '../scenes/BubbleScene';
 import { MemoryScene } from '../scenes/MemoryScene';
 import { ShellGameScene } from '../scenes/ShellGameScene';
+import { SweepScene } from '../scenes/SweepScene';
+import { TrickScene } from '../scenes/TrickScene';
 import { MiniGameScene } from '../scenes/MiniGameScene';
 import { OutdoorScene } from '../scenes/OutdoorScene';
 import { RunScene } from '../scenes/RunScene';
 import { PreloadScene } from './scenes/PreloadScene';
 import { RoomScene } from './scenes/RoomScene';
 
-/** 遊戲基準寬高（直向 Portrait，基準寬度 360px） */
-export const GAME_WIDTH = 360;
-export const GAME_HEIGHT = 440;
+import { GAME_HEIGHT, GAME_WIDTH } from './constants';
+
+export { GAME_HEIGHT, GAME_WIDTH };
 
 /**
  * 建立 Phaser 3 遊戲設定
@@ -33,7 +35,7 @@ export function createGameConfig(parent: HTMLElement): Phaser.Types.Core.GameCon
       width: GAME_WIDTH,
       height: GAME_HEIGHT
     },
-    scene: [PreloadScene, RoomScene, MiniGameScene, BubbleScene, MemoryScene, ShellGameScene, OutdoorScene, RunScene]
+    scene: [PreloadScene, RoomScene, MiniGameScene, BubbleScene, MemoryScene, ShellGameScene, TrickScene, SweepScene, OutdoorScene, RunScene]
   };
 }
 

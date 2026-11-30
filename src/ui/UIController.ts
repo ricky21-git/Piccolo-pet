@@ -47,6 +47,15 @@ import {
   type MiniGameId
 } from '../data/miniGames';
 
+/** 小遊戲按鈕列的一顆按鈕 */
+export interface MiniGamePadButton {
+  id: string;
+  emoji: string;
+  label: string;
+  /** 按鈕底色（CSS 色碼） */
+  color: string;
+}
+
 /** 小遊戲 HUD 更新內容（extra 用於顯示回合、配對數等附加資訊） */
 export interface MiniGameHudPayload {
   timeLeft?: number;
@@ -173,6 +182,7 @@ export class UIController {
   private bathBonusEl = document.getElementById('bath-bonus')!;
   private stageWrapperEl = document.querySelector<HTMLElement>('.stage-wrapper')!;
   private mgQuoteEl = document.getElementById('mg-quote')!;
+  private mgPadEl = document.getElementById('mg-pad')!;
   private mgQuoteNameEl = document.getElementById('mg-quote-name')!;
   private mgQuoteTextEl = document.getElementById('mg-quote-text')!;
   private mgQuoteTimerIds: number[] = [];
@@ -461,6 +471,62 @@ export class UIController {
       this.showToast(check.message);
       this.game.events.emit('start-run', buddyId);
     });
+  }
+
+  /**
+   * 小遊戲按鈕列：
+   * - minigame-pad (buttons | null)：設定或收起按鈕
+   * - minigame-pad-enabled (boolean)：切換可否按
+   * - minigame-pad-flash (id)：讓按鈕亮一下
+   * - 按下時送出 minigame-pad-press (id)
+   */
+  private bindMiniGamePad(): void {
+    const hide = (): void => {
+      this.mgPadEl.classList.add('hidden');
+      this.mgPadEl.innerHTML = '';
+    };
+
+    this.game.events.on('minigame-pad', (buttons: MiniGamePadButton[] | null) => {
+      if (!buttons || buttons.length === 0) {
+        hide();
+        return;
+      }
+      this.mgPadEl.innerHTML = buttons
+        .map(
+          (b) => `
+            <button type="button" class="mg-pad-btn" data-pad-id="${b.id}" style="--pad-color: ${b.color}">
+              <span class="mg-pad-emoji">${b.emoji}</span>
+              <span class="mg-pad-label">${b.label}</span>
+            </button>`
+        )
+        .join('');
+      this.mgPadEl.classList.add('is-disabled');
+      this.mgPadEl.classList.remove('hidden');
+    });
+
+    this.game.events.on('minigame-pad-enabled', (enabled: boolean) => {
+      this.mgPadEl.classList.toggle('is-disabled', !enabled);
+    });
+
+    this.game.events.on('minigame-pad-flash', (id: string) => {
+      const btn = this.mgPadEl.querySelector<HTMLElement>(`[data-pad-id="${id}"]`);
+      if (!btn) return;
+      btn.classList.remove('is-flash');
+      void btn.offsetWidth;
+      btn.classList.add('is-flash');
+      window.setTimeout(() => btn.classList.remove('is-flash'), 380);
+    });
+
+    // 用 pointerdown 讓連按反應更即時（手機 click 會有延遲）
+    this.mgPadEl.addEventListener('pointerdown', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-pad-id]');
+      if (!btn || this.mgPadEl.classList.contains('is-disabled')) return;
+      e.preventDefault();
+      this.game.events.emit('minigame-pad-press', btn.dataset.padId);
+    });
+
+    this.game.events.on('minigame-state', hide);
+    this.game.events.on('minigame-result', () => this.mgPadEl.classList.add('is-disabled'));
   }
 
   /** 小遊戲角色台詞泡泡：rx / ry 是錨點佔 canvas 寬高的比例 */
@@ -988,6 +1054,7 @@ export class UIController {
   private bindMiniGameOverlay(): void {
     this.bindBathBonusOffer();
     this.bindMiniGameQuote();
+    this.bindMiniGamePad();
 
     this.game.events.on('minigame-state', (inMiniGame: boolean, gameId: MiniGameId = 'catch') => {
       this.controlsDock.classList.toggle('hidden', inMiniGame);

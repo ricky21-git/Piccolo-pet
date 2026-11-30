@@ -989,6 +989,20 @@ export class SoundManager {
     }
   }
 
+  /** 才藝口令的提示音：每個口令一個音高（Do / Mi / Sol / 高 Do） */
+  playCommandTone(index: number): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    const f = notes[((index % notes.length) + notes.length) % notes.length];
+    this.playTone('square', f, f, 0, 0.16, 0.09);
+    this.playTone('triangle', f * 2, f * 2, 0, 0.12, 0.06);
+  }
+
+  /** 鏟大便的「咻」聲（短促上升滑音） */
+  playScoop(): void {
+    this.playTone('triangle', 420, 1180, 0, 0.09, 0.13);
+    this.playTone('square', 880, 1320, 0.05, 0.05, 0.05);
+  }
+
   /** 狗狗上廁所時的俏皮低音滑音「噗～」 */
   playPoop(): void {
     this.playTone('triangle', 220, 82, 0, 0.24, 0.16);

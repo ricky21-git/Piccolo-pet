@@ -2196,3 +2196,67 @@ body {
     transform: scale(1);
   }
 }
+
+/* 小遊戲按鈕列（才藝口令等） */
+.mg-pad {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 16px;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  max-width: 340px;
+  margin: 0 auto;
+}
+
+.mg-pad-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 0 7px;
+  font-family: inherit;
+  color: #ffffff;
+  background: var(--pad-color, #5c6bc0);
+  border: 2px solid #1f1411;
+  border-radius: 8px;
+  box-shadow: 0 4px 0 #1f1411;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: filter 0.1s ease;
+}
+
+.mg-pad-btn:active,
+.mg-pad-btn.is-pressed {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 #1f1411;
+}
+
+.mg-pad-btn.is-flash {
+  filter: brightness(1.45);
+  box-shadow:
+    0 0 0 3px #ffe680,
+    0 4px 0 #1f1411;
+}
+
+.mg-pad.is-disabled .mg-pad-btn {
+  filter: saturate(0.55) brightness(0.85);
+  cursor: default;
+}
+
+.mg-pad.is-disabled .mg-pad-btn.is-flash {
+  filter: brightness(1.45);
+}
+
+.mg-pad-emoji {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.mg-pad-label {
+  font-size: 12px;
+  font-weight: 900;
+  text-shadow: 0 1.5px 0 rgba(0, 0, 0, 0.5);
+}

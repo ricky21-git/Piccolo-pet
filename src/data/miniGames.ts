@@ -1,5 +1,5 @@
 /** 「賺金幣」選單中的小遊戲 ID */
-export type MiniGameId = 'catch' | 'shell' | 'memory' | 'bubble';
+export type MiniGameId = 'catch' | 'shell' | 'memory' | 'trick' | 'sweep' | 'bubble';
 
 export interface MiniGameConfig {
   id: MiniGameId;
@@ -68,6 +68,34 @@ export const MINI_GAME_CONFIGS: readonly MiniGameConfig[] = [
     durationSec: 60,
     coinDivisor: 2,
     happinessDelta: 8,
+    hungerDelta: -3,
+    hygieneDelta: 0
+  },
+  {
+    id: 'trick',
+    emoji: '🎓',
+    title: '才藝口令',
+    desc: '記住口令順序再照著按，越來越長；才藝越熟練作答越從容',
+    hint: '👀 先看口令，再照順序按下面的按鈕！',
+    resultTitle: '🎓 口令考驗結束！結算結果',
+    sceneKey: 'TrickScene',
+    durationSec: 0,
+    coinDivisor: 5,
+    happinessDelta: 8,
+    hungerDelta: -3,
+    hygieneDelta: 0
+  },
+  {
+    id: 'sweep',
+    emoji: '💩',
+    title: '掃大便大作戰',
+    desc: '30 秒狂鏟狗狗沿路留下的大便，地上堆到 10 坨就輸了',
+    hint: '👆 點大便鏟掉！剛拉的鏟得快分數更高！',
+    resultTitle: '🧹 打掃時間結束！結算結果',
+    sceneKey: 'SweepScene',
+    durationSec: 30,
+    coinDivisor: 4,
+    happinessDelta: 6,
     hungerDelta: -3,
     hygieneDelta: 0
   },
