@@ -12,6 +12,7 @@ import type {
 } from '../../types/pet';
 import { bindResponsiveCamera, GAME_HEIGHT, GAME_WIDTH } from '../config';
 import { DayNightSystem } from '../systems/DayNightSystem';
+import { getMiniGameConfig, isMiniGameId, type MiniGameId } from '../../data/miniGames';
 
 /**
  * 寵物房間主場景：
@@ -182,6 +183,8 @@ export class RoomScene extends Phaser.Scene {
     this.game.events.on('train-skill', this.handleTrainSkill, this);
     this.game.events.on('shake-pet', this.handleShakePet, this);
 
+    this.maybeLaunchDevMiniGame();
+
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.soundManager?.stopSnoreLoop();
       this.cleanupAllTimers();
@@ -268,13 +271,29 @@ export class RoomScene extends Phaser.Scene {
     this.petSprite.setScale(this.activePetScale);
   }
 
-  private handleStartMiniGame(): void {
+  private handleStartMiniGame(gameId: MiniGameId = 'catch'): void {
+    const sceneKey = getMiniGameConfig(gameId).sceneKey;
+    if (!sceneKey) return;
     this.soundManager?.stopSnoreLoop();
     this.exitBathMode(false);
     this.stopHoldPetting();
     this.clearAttentionBubble();
     this.isPlayingAction = false;
-    this.scene.start('MiniGameScene');
+    this.scene.start(sceneKey);
+  }
+
+  /** 開發用：網址加上 ?game=<id> 時，第一次進房間就直接開始該小遊戲（僅 npm run dev 生效） */
+  private maybeLaunchDevMiniGame(): void {
+    if (!import.meta.env.DEV || this.registry.get('devGameLaunched')) return;
+    this.registry.set('devGameLaunched', true);
+    const gameId = new URLSearchParams(window.location.search).get('game');
+    if (!isMiniGameId(gameId)) return;
+    const check = this.petManager.canPlayMiniGame(gameId);
+    if (!check.success) {
+      console.info(`[DEV] 無法直接開始 ${gameId}：${check.message}`);
+      return;
+    }
+    this.time.delayedCall(300, () => this.handleStartMiniGame(gameId));
   }
 
   private handleStartOutdoor(): void {

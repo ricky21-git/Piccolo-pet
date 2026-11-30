@@ -39,6 +39,21 @@ import {
 } from '../data/outfits';
 import { OUTFIT_CHANGED_EVENT } from '../managers/OutfitManager';
 import {
+  formatMiniGameStatDeltas,
+  getMiniGameConfig,
+  isMiniGameId,
+  MEMORY_UNLOCK_SEEN_COUNT,
+  MINI_GAME_CONFIGS,
+  type MiniGameId
+} from '../data/miniGames';
+
+/** 小遊戲 HUD 更新內容（extra 用於顯示回合、配對數等附加資訊） */
+export interface MiniGameHudPayload {
+  timeLeft?: number;
+  score: number;
+  extra?: string;
+}
+import {
   ENCOUNTER_CONFIGS,
   getEncounterAssetUrl,
   type EncounterCategory
@@ -149,6 +164,15 @@ export class UIController {
   private miniGameResult = document.getElementById('minigame-result')!;
   private mgFinalScoreEl = document.getElementById('mg-final-score')!;
   private mgFinalCoinsEl = document.getElementById('mg-final-coins')!;
+  private mgExtraEl = document.getElementById('mg-extra')!;
+  private mgResultTitleEl = document.getElementById('mg-result-title')!;
+  private mgBestScoreEl = document.getElementById('mg-best-score')!;
+  private mgNewRecordEl = document.getElementById('mg-new-record')!;
+  private mgStatSubEl = document.getElementById('mg-stat-sub')!;
+  private gameMenuModal = document.getElementById('game-menu-modal')!;
+  private gameMenuBackdrop = document.getElementById('game-menu-backdrop')!;
+  private gameMenuCloseBtn = document.getElementById('btn-game-menu-close')!;
+  private gameMenuListEl = document.getElementById('game-menu-list')!;
   private mgReplayBtn = document.getElementById('btn-mg-replay')!;
   private mgExitBtn = document.getElementById('btn-mg-exit')!;
   private mgHintTimerId: number | null = null;
@@ -429,6 +453,48 @@ export class UIController {
       this.showToast(check.message);
       this.game.events.emit('start-run', buddyId);
     });
+  }
+
+  private openGameMenu(): void {
+    this.renderGameMenu();
+    this.gameMenuModal.classList.remove('hidden');
+  }
+
+  private closeGameMenu(): void {
+    this.gameMenuModal.classList.add('hidden');
+  }
+
+  /** 渲染小遊戲選單：最佳紀錄、泡泡剩餘次數與未解鎖提示 */
+  private renderGameMenu(): void {
+    const state = this.petManager.getState();
+    const seenCount = state.seenEncounters.length;
+    this.gameMenuListEl.innerHTML = MINI_GAME_CONFIGS.map((game) => {
+      const meta: string[] = [];
+      let locked = false;
+      if (!game.sceneKey) {
+        locked = true;
+        meta.push('🚧 製作中');
+      } else {
+        const best = state.miniGameBest[game.id] ?? 0;
+        meta.push(`🏆 最佳 ${best} 分`);
+        if (game.id === 'memory' && seenCount < MEMORY_UNLOCK_SEEN_COUNT) {
+          locked = true;
+          meta.push(`🔒 圖鑑 ${seenCount} / ${MEMORY_UNLOCK_SEEN_COUNT}`);
+        }
+        if (game.id === 'bubble') {
+          const left = this.petManager.getBubblePlaysLeft();
+          locked = left <= 0;
+          meta.push(`今天還能玩 ${left} 次`);
+        }
+      }
+      return `
+        <button type="button" class="outing-walk-btn game-menu-btn${locked ? ' is-locked' : ''}" data-game-id="${game.id}">
+          <span class="outing-walk-title">${game.emoji} ${game.title}</span>
+          <span class="outing-walk-desc">${game.desc}</span>
+          <span class="game-menu-meta">${meta.map((m) => `<span>${m}</span>`).join('')}</span>
+        </button>
+      `;
+    }).join('');
   }
 
   private openOutingModal(): void {
@@ -833,7 +899,7 @@ export class UIController {
 
   /** 綁定小遊戲原生高解析度 HUD 與結算視窗事件 */
   private bindMiniGameOverlay(): void {
-    this.game.events.on('minigame-state', (inMiniGame: boolean) => {
+    this.game.events.on('minigame-state', (inMiniGame: boolean, gameId: MiniGameId = 'catch') => {
       this.controlsDock.classList.toggle('hidden', inMiniGame);
       this.miniGameHud.classList.toggle('hidden', !inMiniGame);
       // 底部按鈕列顯示／隱藏會改變舞台大小，需通知 Phaser 重新計算畫布尺寸
@@ -841,7 +907,14 @@ export class UIController {
       this.miniGameResult.classList.add('hidden');
 
       if (inMiniGame) {
+        const config = getMiniGameConfig(gameId);
+        this.mgHintEl.textContent = config.hint;
+        this.mgTimerEl.classList.toggle('hidden', config.durationSec <= 0);
+        this.mgTimerEl.textContent = `⏱ ${config.durationSec}s`;
+        this.mgExtraEl.textContent = '';
+        this.mgExtraEl.classList.add('hidden');
         this.closeShop();
+        this.closeGameMenu();
         this.trainingModal.classList.add('hidden');
         this.mgHintEl.classList.remove('is-faded');
         if (this.mgHintTimerId !== null) window.clearTimeout(this.mgHintTimerId);
@@ -851,18 +924,26 @@ export class UIController {
       }
     });
 
-    this.game.events.on(
-      'minigame-hud-update',
-      ({ timeLeft, score }: { timeLeft: number; score: number }) => {
+    this.game.events.on('minigame-hud-update', ({ timeLeft, score, extra }: MiniGameHudPayload) => {
+      if (typeof timeLeft === 'number') {
         this.mgTimerEl.textContent = `⏱ ${timeLeft}s`;
         this.mgTimerEl.classList.toggle('is-urgent', timeLeft <= 5 && timeLeft > 0);
-        this.mgScoreEl.textContent = `⭐ ${score}`;
       }
-    );
+      this.mgScoreEl.textContent = `⭐ ${score}`;
+      if (extra !== undefined) {
+        this.mgExtraEl.textContent = extra;
+        this.mgExtraEl.classList.toggle('hidden', extra.length === 0);
+      }
+    });
 
     this.game.events.on('minigame-result', (summary: MiniGameSummary) => {
+      const config = getMiniGameConfig(summary.gameId);
+      this.mgResultTitleEl.textContent = config.resultTitle;
       this.mgFinalScoreEl.textContent = `${summary.score} 分`;
       this.mgFinalCoinsEl.textContent = `+${summary.earnedCoins} 🪙`;
+      this.mgBestScoreEl.textContent = `${summary.bestScore} 分`;
+      this.mgNewRecordEl.classList.toggle('hidden', !summary.isNewRecord);
+      this.mgStatSubEl.textContent = formatMiniGameStatDeltas(config);
       this.miniGameResult.classList.remove('hidden');
     });
 
@@ -916,14 +997,29 @@ export class UIController {
   private bindMiniGameAndShop(): void {
     this.miniGameBtn.addEventListener('click', () => {
       this.soundManager.playClick();
-      const check = this.petManager.canPlayMiniGame();
+      this.openGameMenu();
+    });
+
+    this.gameMenuBackdrop.addEventListener('click', () => this.closeGameMenu());
+    this.gameMenuCloseBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      this.closeGameMenu();
+    });
+
+    this.gameMenuListEl.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-game-id]');
+      const gameId = btn?.dataset.gameId;
+      if (!isMiniGameId(gameId)) return;
+      const check = this.petManager.canPlayMiniGame(gameId);
       if (!check.success) {
         this.soundManager.playAlert();
         this.showToast(check.message);
         return;
       }
+      this.soundManager.playClick();
+      this.closeGameMenu();
       this.showToast(check.message);
-      this.game.events.emit('start-minigame');
+      this.game.events.emit('start-minigame', gameId);
     });
 
     this.shopBtn.addEventListener('click', () => {

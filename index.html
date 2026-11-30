@@ -171,6 +171,7 @@
           <div class="minigame-hud-bar">
             <span id="mg-timer" class="mg-timer">⏱ 30s</span>
             <span id="mg-score" class="mg-score">⭐ 0</span>
+            <span id="mg-extra" class="mg-score mg-extra hidden"></span>
           </div>
           <div id="mg-hint" class="mg-hint">👈 左右滑動或點按左右半邊接骨頭 👉</div>
         </div>
@@ -178,7 +179,7 @@
         <!-- 小遊戲 30 秒結算視窗（原生 Retina 高解析度） -->
         <div id="minigame-result" class="minigame-result hidden" role="dialog" aria-modal="true">
           <div class="mg-result-panel">
-            <div class="mg-result-title">🏆 時間到！結算結果</div>
+            <div id="mg-result-title" class="mg-result-title">🏆 時間到！結算結果</div>
             <div class="mg-result-stats">
               <div class="mg-stat-row">
                 <span>本次得分</span>
@@ -188,7 +189,12 @@
                 <span>獲得金幣</span>
                 <strong id="mg-final-coins" class="mg-val-coin">+0 🪙</strong>
               </div>
-              <div class="mg-stat-sub">心情 +10　・　飽食 -5</div>
+              <div class="mg-stat-row">
+                <span>最佳紀錄</span>
+                <strong id="mg-best-score" class="mg-val-score">0 分</strong>
+              </div>
+              <div id="mg-new-record" class="mg-new-record hidden">🏆 刷新最佳紀錄！</div>
+              <div id="mg-stat-sub" class="mg-stat-sub">心情 +10　・　飽食 -5</div>
             </div>
             <div class="mg-result-actions">
               <button id="btn-mg-replay" class="mg-action-btn mg-btn-replay" type="button">
@@ -640,6 +646,20 @@
               <span id="wardrobe-shop-desc" class="outing-walk-desc">還有 10 套服裝等你收集</span>
             </button>
           </div>
+        </div>
+      </div>
+
+      <!-- 賺金幣選單：挑選要玩的小遊戲 -->
+      <div id="game-menu-modal" class="shop-modal hidden" role="dialog" aria-modal="true" aria-label="小遊戲選單">
+        <div class="shop-backdrop" id="game-menu-backdrop"></div>
+        <div class="shop-panel codex-panel outing-panel">
+          <div class="shop-header">
+            <span class="shop-title">🎮 要玩哪個小遊戲？</span>
+            <button id="btn-game-menu-close" class="shop-close-btn" type="button" aria-label="關閉小遊戲選單">
+              ✕
+            </button>
+          </div>
+          <div id="game-menu-list" class="outing-body"></div>
         </div>
       </div>
 

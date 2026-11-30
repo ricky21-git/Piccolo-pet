@@ -66,7 +66,7 @@ export class MiniGameScene extends Phaser.Scene {
     this.holdDirection = 0;
 
     // 通知外部 UI 進入小遊戲模式並同步初始 HUD
-    this.game.events.emit('minigame-state', true);
+    this.game.events.emit('minigame-state', true, 'catch');
     this.game.events.emit('minigame-hud-update', { timeLeft: this.timeLeft, score: this.score });
 
     // 1. 繪製復古公園草地背景
@@ -393,7 +393,7 @@ export class MiniGameScene extends Phaser.Scene {
     this.fallingItems.forEach((f) => f.obj.destroy());
     this.fallingItems = [];
 
-    const summary = this.petManager.applyMiniGameReward(this.score);
+    const summary = this.petManager.applyMiniGameReward('catch', this.score);
     if (this.score > 0) {
       this.soundManager?.playHappyBark();
     } else {
@@ -405,7 +405,7 @@ export class MiniGameScene extends Phaser.Scene {
   }
 
   private handleReplay(): void {
-    const check = this.petManager.canPlayMiniGame();
+    const check = this.petManager.canPlayMiniGame('catch');
     if (!check.success) {
       this.handleExit();
       return;

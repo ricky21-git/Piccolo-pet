@@ -1,3 +1,4 @@
+import type { MiniGameId } from '../data/miniGames';
 import type { OutfitId } from '../data/outfits';
 
 /** 寵物地板上的大便座標資訊（以房間地板比例 0~1 記錄，方便跨解析度還原） */
@@ -177,6 +178,12 @@ export interface PetState {
   currentOutfit: OutfitId;
   /** 已解鎖的服裝（必含 'none'） */
   unlockedOutfits: OutfitId[];
+  /** 各小遊戲最佳分數 */
+  miniGameBest: Partial<Record<MiniGameId, number>>;
+  /** 泡泡戳戳樂遊玩次數所屬日期 (YYYY-MM-DD) */
+  bubblePlaysDate: string;
+  /** 今日已玩泡泡戳戳樂次數 */
+  bubblePlaysToday: number;
 }
 
 /** 別名：方便與 PetData 命名對齊 */
@@ -212,7 +219,6 @@ export interface OfflineSummary {
   robotCleaned?: number;
 }
 
-/** 小遊戲結算結果 */
 /** 跑步單局結算 */
 export interface RunSummary {
   buddyId: string;
@@ -239,10 +245,14 @@ export interface RunResult extends RunSummary {
   buddyRunCount: number;
 }
 
+/** 小遊戲結算結果 */
 export interface MiniGameSummary {
+  gameId: MiniGameId;
   score: number;
   earnedCoins: number;
   totalCoins: number;
+  bestScore: number;
+  isNewRecord: boolean;
 }
 
 /** 動作執行結果 */

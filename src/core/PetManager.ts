@@ -22,6 +22,13 @@ import type {
 } from '../types/pet';
 import { StorageService } from './StorageService';
 import { getOutfitConfig, isOutfitId, OUTFIT_CONFIGS, type OutfitId } from '../data/outfits';
+import {
+  BUBBLE_DAILY_LIMIT,
+  getMiniGameConfig,
+  isMiniGameId,
+  MEMORY_UNLOCK_SEEN_COUNT,
+  type MiniGameId
+} from '../data/miniGames';
 
 /** 每 10 分鐘結算一次數值變化 */
 const DECAY_INTERVAL_MS = 10 * 60 * 1000;
@@ -153,7 +160,10 @@ export class PetManager {
       runBuddyCounts: {},
       bestRunDistance: 0,
       currentOutfit: 'none',
-      unlockedOutfits: ['none']
+      unlockedOutfits: ['none'],
+      miniGameBest: {},
+      bubblePlaysDate: '',
+      bubblePlaysToday: 0
     };
   }
 
@@ -293,7 +303,11 @@ export class PetManager {
           typeof raw.bestRunDistance === 'number' && raw.bestRunDistance > 0
             ? Math.floor(raw.bestRunDistance)
             : 0,
-        ...this.sanitizeOutfits(raw.currentOutfit, raw.unlockedOutfits)
+        ...this.sanitizeOutfits(raw.currentOutfit, raw.unlockedOutfits),
+        miniGameBest: this.sanitizeMiniGameBest(raw.miniGameBest),
+        bubblePlaysDate: typeof raw.bubblePlaysDate === 'string' ? raw.bubblePlaysDate : '',
+        bubblePlaysToday:
+          typeof raw.bubblePlaysToday === 'number' ? Math.max(0, Math.floor(raw.bubblePlaysToday)) : 0
       };
 
       this.ensureDailyTasksCurrent();
@@ -713,6 +727,15 @@ export class PetManager {
     return result;
   }
 
+  private sanitizeMiniGameBest(raw: unknown): Partial<Record<MiniGameId, number>> {
+    const result: Partial<Record<MiniGameId, number>> = {};
+    if (!raw || typeof raw !== 'object') return result;
+    for (const [id, score] of Object.entries(raw as Record<string, unknown>)) {
+      if (isMiniGameId(id) && typeof score === 'number' && score > 0) result[id] = Math.floor(score);
+    }
+    return result;
+  }
+
   /** 取得目前狀態唯讀副本 */
   getState(): PetState {
     this.ensureDailyTasksCurrent();
@@ -726,7 +749,8 @@ export class PetManager {
       poops: this.state.poops.map((p) => ({ ...p })),
       seenEncounters: [...(this.state.seenEncounters ?? [])],
       runBuddyCounts: { ...(this.state.runBuddyCounts ?? {}) },
-      unlockedOutfits: [...(this.state.unlockedOutfits ?? ['none'])]
+      unlockedOutfits: [...(this.state.unlockedOutfits ?? ['none'])],
+      miniGameBest: { ...(this.state.miniGameBest ?? {}) }
     };
   }
 
@@ -1402,32 +1426,71 @@ export class PetManager {
 
   // ==================== 小遊戲與多分類寵物雜貨店 ====================
 
-  /** 檢查目前是否可以進入接骨頭小遊戲 */
-  canPlayMiniGame(): ActionResult {
+  /** 檢查目前是否可以進入指定的小遊戲 */
+  canPlayMiniGame(gameId: MiniGameId = 'catch'): ActionResult {
     if (this.state.isLonely) {
       return { success: false, message: '狗狗覺得好孤單…請先按住牠安撫 3 秒吧 😢' };
     }
     if (this.state.isSleeping || this.state.health < 30) {
       return { success: false, message: '寵物現在無法玩遊戲（請先喚醒或治療）' };
     }
-    return { success: true, message: '準備開始接骨頭大挑戰！' };
+    const config = getMiniGameConfig(gameId);
+    if (!config.sceneKey) {
+      return { success: false, message: `${config.emoji} ${config.title}還在製作中，敬請期待！` };
+    }
+    if (gameId === 'memory' && this.getSeenEncounters().length < MEMORY_UNLOCK_SEEN_COUNT) {
+      return {
+        success: false,
+        message: `🧩 先去公園散步，認識 ${MEMORY_UNLOCK_SEEN_COUNT} 位新朋友才能玩翻牌喔！`
+      };
+    }
+    if (gameId === 'bubble' && this.getBubblePlaysLeft() <= 0) {
+      return { success: false, message: '🫧 今天的泡泡已經戳完了，明天再來玩吧！' };
+    }
+    return { success: true, message: `準備開始${config.title}！` };
   }
 
-  /** 小遊戲結算：得分 ÷ 2 換算金幣，心情 +10，飽食 -5 */
-  applyMiniGameReward(score: number): MiniGameSummary {
+  /** 泡泡戳戳樂今日剩餘次數 */
+  getBubblePlaysLeft(): number {
+    const playedToday = this.state.bubblePlaysDate === this.getTodayKey() ? this.state.bubblePlaysToday : 0;
+    return Math.max(0, BUBBLE_DAILY_LIMIT - playedToday);
+  }
+
+  /** 小遊戲結算：依各遊戲設定換算金幣與數值，並更新最佳紀錄 */
+  applyMiniGameReward(gameId: MiniGameId, score: number): MiniGameSummary {
+    const config = getMiniGameConfig(gameId);
     const safeScore = Math.max(0, Math.floor(score));
-    const earnedCoins = Math.floor(safeScore / 2);
+    const earnedCoins = Math.floor(safeScore / config.coinDivisor);
 
     this.state.coins = Math.max(0, this.state.coins + earnedCoins);
-    this.state.happiness = this.clamp(this.state.happiness + 10);
-    this.state.hunger = this.clamp(this.state.hunger - 5);
+    this.state.happiness = this.clamp(this.state.happiness + config.happinessDelta);
+    this.state.hunger = this.clamp(this.state.hunger + config.hungerDelta);
+    this.state.hygiene = this.clamp(this.state.hygiene + config.hygieneDelta);
+
+    if (gameId === 'bubble') {
+      const today = this.getTodayKey();
+      if (this.state.bubblePlaysDate !== today) {
+        this.state.bubblePlaysDate = today;
+        this.state.bubblePlaysToday = 0;
+      }
+      this.state.bubblePlaysToday += 1;
+    }
+
+    if (!this.state.miniGameBest) this.state.miniGameBest = {};
+    const prevBest = this.state.miniGameBest[gameId] ?? 0;
+    const isNewRecord = safeScore > prevBest;
+    if (isNewRecord) this.state.miniGameBest[gameId] = safeScore;
+
     void this.save();
     this.notify();
 
     return {
+      gameId,
       score: safeScore,
       earnedCoins,
-      totalCoins: this.state.coins
+      totalCoins: this.state.coins,
+      bestScore: Math.max(prevBest, safeScore),
+      isNewRecord
     };
   }
 
