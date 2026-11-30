@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { BubbleScene } from '../scenes/BubbleScene';
 import { MemoryScene } from '../scenes/MemoryScene';
+import { ShellGameScene } from '../scenes/ShellGameScene';
 import { MiniGameScene } from '../scenes/MiniGameScene';
 import { OutdoorScene } from '../scenes/OutdoorScene';
 import { RunScene } from '../scenes/RunScene';
@@ -32,7 +33,7 @@ export function createGameConfig(parent: HTMLElement): Phaser.Types.Core.GameCon
       width: GAME_WIDTH,
       height: GAME_HEIGHT
     },
-    scene: [PreloadScene, RoomScene, MiniGameScene, BubbleScene, MemoryScene, OutdoorScene, RunScene]
+    scene: [PreloadScene, RoomScene, MiniGameScene, BubbleScene, MemoryScene, ShellGameScene, OutdoorScene, RunScene]
   };
 }
 

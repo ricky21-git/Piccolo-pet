@@ -50,8 +50,9 @@ export const MINI_GAME_CONFIGS: readonly MiniGameConfig[] = [
     desc: '5 回合，看清楚小狗躲進哪個紙箱',
     hint: '👀 盯緊小狗躲進的箱子，交換完再點它！',
     resultTitle: '📦 找到你囉！結算結果',
+    sceneKey: 'ShellGameScene',
     durationSec: 0,
-    coinDivisor: 2,
+    coinDivisor: 3,
     happinessDelta: 8,
     hungerDelta: -3,
     hygieneDelta: 0
