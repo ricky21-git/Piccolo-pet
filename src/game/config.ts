@@ -4,6 +4,9 @@ import { MemoryScene } from '../scenes/MemoryScene';
 import { ShellGameScene } from '../scenes/ShellGameScene';
 import { SweepScene } from '../scenes/SweepScene';
 import { TrickScene } from '../scenes/TrickScene';
+import { FrisbeeScene } from '../scenes/FrisbeeScene';
+import { FishingScene } from '../scenes/FishingScene';
+import { AgilityScene } from '../scenes/AgilityScene';
 import { MiniGameScene } from '../scenes/MiniGameScene';
 import { OutdoorScene } from '../scenes/OutdoorScene';
 import { RunScene } from '../scenes/RunScene';
@@ -35,7 +38,7 @@ export function createGameConfig(parent: HTMLElement): Phaser.Types.Core.GameCon
       width: GAME_WIDTH,
       height: GAME_HEIGHT
     },
-    scene: [PreloadScene, RoomScene, MiniGameScene, BubbleScene, MemoryScene, ShellGameScene, TrickScene, SweepScene, OutdoorScene, RunScene]
+    scene: [PreloadScene, RoomScene, MiniGameScene, BubbleScene, MemoryScene, ShellGameScene, TrickScene, SweepScene, FrisbeeScene, FishingScene, AgilityScene, OutdoorScene, RunScene]
   };
 }
 

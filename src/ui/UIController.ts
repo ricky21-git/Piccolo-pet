@@ -44,7 +44,8 @@ import {
   isMiniGameId,
   MEMORY_UNLOCK_SEEN_COUNT,
   MINI_GAME_CONFIGS,
-  type MiniGameId
+  type MiniGameId,
+  type MiniGameLocation
 } from '../data/miniGames';
 
 /** 小遊戲按鈕列的一顆按鈕 */
@@ -191,6 +192,7 @@ export class UIController {
   private gameMenuBackdrop = document.getElementById('game-menu-backdrop')!;
   private gameMenuCloseBtn = document.getElementById('btn-game-menu-close')!;
   private gameMenuListEl = document.getElementById('game-menu-list')!;
+  private outingGameListEl = document.getElementById('outing-game-list')!;
   private mgReplayBtn = document.getElementById('btn-mg-replay')!;
   private mgExitBtn = document.getElementById('btn-mg-exit')!;
   private mgHintTimerId: number | null = null;
@@ -617,11 +619,32 @@ export class UIController {
     this.gameMenuModal.classList.add('hidden');
   }
 
-  /** 渲染小遊戲選單：最佳紀錄、泡泡剩餘次數與未解鎖提示 */
+  /** 小遊戲清單（賺金幣選單、出門選單共用）的點擊處理 */
+  private handleGameListClick(e: Event, close: () => void): void {
+    const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-game-id]');
+    const gameId = btn?.dataset.gameId;
+    if (!isMiniGameId(gameId)) return;
+    const check = this.petManager.canPlayMiniGame(gameId);
+    if (!check.success) {
+      this.soundManager.playAlert();
+      this.showToast(check.message);
+      return;
+    }
+    this.soundManager.playClick();
+    close();
+    this.showToast(check.message);
+    this.game.events.emit('start-minigame', gameId);
+  }
+
   private renderGameMenu(): void {
+    this.renderGameList(this.gameMenuListEl, 'home');
+  }
+
+  /** 依地點渲染小遊戲按鈕：最佳紀錄、泡泡剩餘次數與未解鎖提示 */
+  private renderGameList(listEl: HTMLElement, location: MiniGameLocation): void {
     const state = this.petManager.getState();
     const seenCount = state.seenEncounters.length;
-    this.gameMenuListEl.innerHTML = MINI_GAME_CONFIGS.map((game) => {
+    listEl.innerHTML = MINI_GAME_CONFIGS.filter((game) => game.location === location).map((game) => {
       const meta: string[] = [];
       let locked = false;
       if (!game.sceneKey) {
@@ -651,6 +674,7 @@ export class UIController {
   }
 
   private openOutingModal(): void {
+    this.renderGameList(this.outingGameListEl, 'park');
     this.renderOutingBuddies();
     this.outingModal.classList.remove('hidden');
   }
@@ -1166,21 +1190,8 @@ export class UIController {
       this.closeGameMenu();
     });
 
-    this.gameMenuListEl.addEventListener('click', (e) => {
-      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-game-id]');
-      const gameId = btn?.dataset.gameId;
-      if (!isMiniGameId(gameId)) return;
-      const check = this.petManager.canPlayMiniGame(gameId);
-      if (!check.success) {
-        this.soundManager.playAlert();
-        this.showToast(check.message);
-        return;
-      }
-      this.soundManager.playClick();
-      this.closeGameMenu();
-      this.showToast(check.message);
-      this.game.events.emit('start-minigame', gameId);
-    });
+    this.gameMenuListEl.addEventListener('click', (e) => this.handleGameListClick(e, () => this.closeGameMenu()));
+    this.outingGameListEl.addEventListener('click', (e) => this.handleGameListClick(e, () => this.closeOutingModal()));
 
     this.shopBtn.addEventListener('click', () => {
       this.soundManager.playClick();

@@ -1428,13 +1428,22 @@ export class PetManager {
 
   /** 檢查目前是否可以進入指定的小遊戲 */
   canPlayMiniGame(gameId: MiniGameId = 'catch'): ActionResult {
+    const config = getMiniGameConfig(gameId);
+    if (config.location === 'park') {
+      // 公園小遊戲和散步一樣的出門條件
+      const outdoor = this.canGoOutdoor();
+      if (!outdoor.success) return outdoor;
+      if (!config.sceneKey) {
+        return { success: false, message: `${config.emoji} ${config.title}還在製作中，敬請期待！` };
+      }
+      return { success: true, message: `🌳 出發去公園玩${config.title}！` };
+    }
     if (this.state.isLonely) {
       return { success: false, message: '狗狗覺得好孤單…請先按住牠安撫 3 秒吧 😢' };
     }
     if (this.state.isSleeping || this.state.health < 30) {
       return { success: false, message: '寵物現在無法玩遊戲（請先喚醒或治療）' };
     }
-    const config = getMiniGameConfig(gameId);
     if (!config.sceneKey) {
       return { success: false, message: `${config.emoji} ${config.title}還在製作中，敬請期待！` };
     }
@@ -1466,6 +1475,13 @@ export class PetManager {
     this.state.happiness = this.clamp(this.state.happiness + config.happinessDelta);
     this.state.hunger = this.clamp(this.state.hunger + config.hungerDelta);
     this.state.hygiene = this.clamp(this.state.hygiene + config.hygieneDelta);
+
+    // 公園小遊戲也算完成今日「外出散步」
+    if (config.location === 'park') {
+      this.ensureDailyTasksCurrent();
+      this.state.dailyTasks.walkCount += 1;
+      this.state.lastWalkAt = Date.now();
+    }
 
     if (gameId === 'bubble') {
       const today = this.getTodayKey();

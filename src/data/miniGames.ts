@@ -1,8 +1,21 @@
 /** 「賺金幣」選單中的小遊戲 ID */
-export type MiniGameId = 'catch' | 'shell' | 'memory' | 'trick' | 'sweep' | 'bubble';
+export type MiniGameId =
+  | 'catch'
+  | 'shell'
+  | 'memory'
+  | 'trick'
+  | 'sweep'
+  | 'bubble'
+  | 'frisbee'
+  | 'fishing'
+  | 'agility';
+
+/** 遊戲地點：home 放在「賺金幣」選單，park 放在「散步」出門選單 */
+export type MiniGameLocation = 'home' | 'park';
 
 export interface MiniGameConfig {
   id: MiniGameId;
+  location: MiniGameLocation;
   emoji: string;
   title: string;
   /** 選單卡片上的一句話說明 */
@@ -31,6 +44,7 @@ export const BUBBLE_DAILY_LIMIT = 3;
 export const MINI_GAME_CONFIGS: readonly MiniGameConfig[] = [
   {
     id: 'catch',
+    location: 'home',
     emoji: '🦴',
     title: '接骨頭',
     desc: '30 秒左右移動，接骨頭和網球、閃開大便',
@@ -45,6 +59,7 @@ export const MINI_GAME_CONFIGS: readonly MiniGameConfig[] = [
   },
   {
     id: 'shell',
+    location: 'home',
     emoji: '📦',
     title: '找找小狗',
     desc: '5 回合，看清楚小狗躲進哪個紙箱',
@@ -59,6 +74,7 @@ export const MINI_GAME_CONFIGS: readonly MiniGameConfig[] = [
   },
   {
     id: 'memory',
+    location: 'home',
     emoji: '🧩',
     title: '圖鑑翻牌',
     desc: '60 秒翻牌配對，牌面是你在公園遇過的夥伴',
@@ -73,6 +89,7 @@ export const MINI_GAME_CONFIGS: readonly MiniGameConfig[] = [
   },
   {
     id: 'trick',
+    location: 'home',
     emoji: '🎓',
     title: '才藝口令',
     desc: '記住口令順序再照著按，越來越長；才藝越熟練作答越從容',
@@ -87,6 +104,7 @@ export const MINI_GAME_CONFIGS: readonly MiniGameConfig[] = [
   },
   {
     id: 'sweep',
+    location: 'home',
     emoji: '💩',
     title: '掃大便大作戰',
     desc: '30 秒狂鏟狗狗沿路留下的大便，地上堆到 10 坨就輸了',
@@ -101,6 +119,7 @@ export const MINI_GAME_CONFIGS: readonly MiniGameConfig[] = [
   },
   {
     id: 'bubble',
+    location: 'home',
     emoji: '🫧',
     title: '泡泡戳戳樂',
     desc: `20 秒戳泡泡、把跳蚤拖走（每天 ${BUBBLE_DAILY_LIMIT} 次）`,
@@ -112,6 +131,51 @@ export const MINI_GAME_CONFIGS: readonly MiniGameConfig[] = [
     happinessDelta: 5,
     hungerDelta: 0,
     hygieneDelta: 5
+  },
+  {
+    id: 'frisbee',
+    location: 'park',
+    emoji: '🥏',
+    title: '飛盤接力',
+    desc: '往右上滑動丟飛盤，看風向瞄準目標圈，共 10 次',
+    hint: '👉 往右上方滑動丟飛盤！拉越長飛越遠',
+    resultTitle: '🥏 飛盤時間結束！結算結果',
+    sceneKey: 'FrisbeeScene',
+    durationSec: 0,
+    coinDivisor: 5,
+    happinessDelta: 12,
+    hungerDelta: -6,
+    hygieneDelta: -3
+  },
+  {
+    id: 'fishing',
+    location: 'park',
+    emoji: '🎣',
+    title: '池塘釣魚',
+    desc: '45 秒，浮標往下沉的瞬間點擊！夜晚有稀有獵物',
+    hint: '🎣 浮標往下沉時馬上點畫面！太早會嚇跑魚',
+    resultTitle: '🎣 收竿！結算結果',
+    sceneKey: 'FishingScene',
+    durationSec: 45,
+    coinDivisor: 3,
+    happinessDelta: 8,
+    hungerDelta: -3,
+    hygieneDelta: 0
+  },
+  {
+    id: 'agility',
+    location: 'park',
+    emoji: '🏆',
+    title: '狗狗障礙賽',
+    desc: '隧道、蹺蹺板、鑽圈共 6 關，越快完成分數越高',
+    hint: '⏱ 照著提示操作，越快通過越高分！',
+    resultTitle: '🏆 抵達終點！結算結果',
+    sceneKey: 'AgilityScene',
+    durationSec: 0,
+    coinDivisor: 5,
+    happinessDelta: 12,
+    hungerDelta: -8,
+    hygieneDelta: -5
   }
 ];
 
