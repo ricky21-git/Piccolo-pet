@@ -2135,7 +2135,7 @@ body {
   font-size: 13px;
 }
 
-/* 小遊戲角色台詞泡泡：左下角對齊場景換算出的錨點 */
+/* 小遊戲角色台詞泡泡：用 left / bottom 讓左下角對齊錨點（不用 transform，避免和彈出動畫衝突） */
 .mg-quote {
   position: absolute;
   z-index: 22;
@@ -2148,9 +2148,9 @@ body {
   box-shadow:
     inset 0 0 0 2px #e5cfa8,
     0 4px 0 rgba(31, 20, 17, 0.85);
-  transform: translateY(-100%);
   pointer-events: none;
-  animation: modal-pop 0.16s ease-out;
+  transform-origin: left bottom;
+  animation: quote-pop 0.16s ease-out;
   transition: opacity 0.3s ease;
 }
 
@@ -2183,4 +2183,16 @@ body {
   font-size: 13px;
   font-weight: 800;
   line-height: 1.4;
+}
+
+/* 台詞泡泡只從左下角縮放彈出，不做位移 */
+@keyframes quote-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }

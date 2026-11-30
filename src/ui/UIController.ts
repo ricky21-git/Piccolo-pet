@@ -481,7 +481,8 @@ export class UIController {
         const canvasRect = this.game.canvas.getBoundingClientRect();
         const stageRect = this.stageWrapperEl.getBoundingClientRect();
         this.mgQuoteEl.style.left = `${canvasRect.left - stageRect.left + rx * canvasRect.width}px`;
-        this.mgQuoteEl.style.top = `${canvasRect.top - stageRect.top + ry * canvasRect.height}px`;
+        const anchorTop = canvasRect.top - stageRect.top + ry * canvasRect.height;
+        this.mgQuoteEl.style.bottom = `${stageRect.height - anchorTop}px`;
         this.mgQuoteNameEl.textContent = name;
         this.mgQuoteTextEl.textContent = quote;
         this.mgQuoteEl.classList.toggle('is-rare', rare);
