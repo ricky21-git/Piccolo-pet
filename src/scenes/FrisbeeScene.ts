@@ -49,6 +49,8 @@ export class FrisbeeScene extends Phaser.Scene {
   private disc!: Phaser.GameObjects.Container;
   private discShadow!: Phaser.GameObjects.Ellipse;
   private target!: Phaser.GameObjects.Container;
+  /** 場地右邊界（紅白界線 + 小旗子），飛出界時會閃爍 */
+  private boundary!: Phaser.GameObjects.Container;
   private aimDots: Phaser.GameObjects.Rectangle[] = [];
 
   private throwIndex = 0;
@@ -234,6 +236,7 @@ export class FrisbeeScene extends Phaser.Scene {
 
     if (out) {
       label = '💨 飛出界了…';
+      this.flashBoundary();
       tone = 'warn';
       this.soundManager?.playWhine();
       this.pet.setTexture('pet', 6);
@@ -296,11 +299,41 @@ export class FrisbeeScene extends Phaser.Scene {
       g.fillStyle(0xfdf6e3, 1);
       g.fillRect(x - 5, GROUND_Y - 22, 10, 6);
     }
-    // 場地右邊界的白線
-    g.fillStyle(0xffffff, 0.8);
-    for (let y = GRASS_TOP + 20; y < GROUND_Y + 60; y += 12) {
-      g.fillRect(FIELD_RIGHT + 4, y, 3, 6);
+    this.boundary = this.createBoundary();
+  }
+
+  /** 紅白相間的界線，上方插一支紅旗，一看就知道超過這裡算出界 */
+  private createBoundary(): Phaser.GameObjects.Container {
+    const g = this.add.graphics();
+    const x = 4;
+    const top = GRASS_TOP + 16;
+    const bottom = GROUND_Y + 60;
+    for (let y = top, i = 0; y < bottom; y += 10, i++) {
+      g.fillStyle(i % 2 === 0 ? 0xff4d5a : 0xffffff, 1);
+      g.fillRect(x, y, 4, 10);
     }
+    // 旗桿與三角旗（旗子朝場內飄）
+    g.fillStyle(0x3e2723, 1);
+    g.fillRect(x + 1, top - 34, 2, 34);
+    g.fillStyle(0xff4d5a, 1);
+    g.fillTriangle(x + 1, top - 34, x + 1, top - 20, x - 15, top - 27);
+    g.fillStyle(0xffffff, 1);
+    g.fillRect(x - 7, top - 29, 4, 4);
+    return this.add.container(FIELD_RIGHT, 0, [g]).setDepth(3);
+  }
+
+  /** 飛出界時讓界線閃三下 */
+  private flashBoundary(): void {
+    this.tweens.killTweensOf(this.boundary);
+    this.boundary.setAlpha(1);
+    this.tweens.add({
+      targets: this.boundary,
+      alpha: 0.15,
+      duration: 110,
+      yoyo: true,
+      repeat: 2,
+      onComplete: () => this.boundary.setAlpha(1)
+    });
   }
 
   private createTarget(): Phaser.GameObjects.Container {
