@@ -291,6 +291,7 @@ export class RoomScene extends Phaser.Scene {
     const check = this.petManager.canPlayMiniGame(gameId);
     if (!check.success) {
       console.info(`[DEV] 無法直接開始 ${gameId}：${check.message}`);
+      this.time.delayedCall(600, () => this.onToast?.(`[DEV] 無法直接開始：${check.message}`));
       return;
     }
     this.time.delayedCall(300, () => this.handleStartMiniGame(gameId));
@@ -1230,6 +1231,13 @@ export class RoomScene extends Phaser.Scene {
         onComplete: () => flash.destroy()
       });
       this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 108, 4);
+
+      // 洗完澡後邀請玩泡泡戳戳樂（每日次數用完就不打擾）
+      this.time.delayedCall(1100, () => {
+        if (this.petManager.canPlayMiniGame('bubble').success) {
+          this.game.events.emit('bath-bonus-offer', this.petManager.getBubblePlaysLeft());
+        }
+      });
     }
 
     this.applyMoodAnimation(this.currentMood, false);

@@ -979,6 +979,16 @@ export class SoundManager {
     this.playTone('square', 1175, 1860, 0.13, 0.065, 0.06);
   }
 
+  /** 泡泡戳破的「啵」聲；金色泡泡多一聲清脆的叮 */
+  playPop(golden = false): void {
+    this.playTone('square', 880, 320, 0, 0.06, 0.08);
+    this.playTone('triangle', 1400, 700, 0, 0.05, 0.1);
+    if (golden) {
+      this.playTone('square', 1567.98, 1567.98, 0.06, 0.08, 0.07);
+      this.playTone('triangle', 2093, 2093, 0.12, 0.14, 0.09);
+    }
+  }
+
   /** 狗狗上廁所時的俏皮低音滑音「噗～」 */
   playPoop(): void {
     this.playTone('triangle', 220, 82, 0, 0.24, 0.16);

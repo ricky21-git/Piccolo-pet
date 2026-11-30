@@ -170,6 +170,9 @@ export class UIController {
   private mgNewRecordEl = document.getElementById('mg-new-record')!;
   private mgStatSubEl = document.getElementById('mg-stat-sub')!;
   private gameMenuModal = document.getElementById('game-menu-modal')!;
+  private bathBonusEl = document.getElementById('bath-bonus')!;
+  private bathBonusLeftEl = document.getElementById('bath-bonus-left')!;
+  private bathBonusTimerId: number | null = null;
   private gameMenuBackdrop = document.getElementById('game-menu-backdrop')!;
   private gameMenuCloseBtn = document.getElementById('btn-game-menu-close')!;
   private gameMenuListEl = document.getElementById('game-menu-list')!;
@@ -453,6 +456,46 @@ export class UIController {
       this.showToast(check.message);
       this.game.events.emit('start-run', buddyId);
     });
+  }
+
+  /** 洗完澡後的泡泡戳戳樂邀請卡：8 秒沒回應自動收起 */
+  private bindBathBonusOffer(): void {
+    const hide = (): void => {
+      this.bathBonusEl.classList.add('hidden');
+      if (this.bathBonusTimerId !== null) {
+        window.clearTimeout(this.bathBonusTimerId);
+        this.bathBonusTimerId = null;
+      }
+    };
+
+    this.game.events.on('bath-bonus-offer', (playsLeft: number) => {
+      this.bathBonusLeftEl.textContent = `今天還能玩 ${playsLeft} 次`;
+      this.bathBonusEl.classList.remove('hidden');
+      if (this.bathBonusTimerId !== null) window.clearTimeout(this.bathBonusTimerId);
+      this.bathBonusTimerId = window.setTimeout(hide, 8000);
+    });
+
+    document.getElementById('btn-bath-bonus-yes')!.addEventListener('click', () => {
+      hide();
+      const check = this.petManager.canPlayMiniGame('bubble');
+      if (!check.success) {
+        this.soundManager.playAlert();
+        this.showToast(check.message);
+        return;
+      }
+      this.soundManager.playClick();
+      this.game.events.emit('start-minigame', 'bubble');
+    });
+
+    document.getElementById('btn-bath-bonus-no')!.addEventListener('click', () => {
+      this.soundManager.playClick();
+      hide();
+    });
+
+    // 開始任何小遊戲、散步或跑步時一併收起
+    this.game.events.on('minigame-state', hide);
+    this.game.events.on('start-outdoor', hide);
+    this.game.events.on('start-run', hide);
   }
 
   private openGameMenu(): void {
@@ -899,6 +942,8 @@ export class UIController {
 
   /** 綁定小遊戲原生高解析度 HUD 與結算視窗事件 */
   private bindMiniGameOverlay(): void {
+    this.bindBathBonusOffer();
+
     this.game.events.on('minigame-state', (inMiniGame: boolean, gameId: MiniGameId = 'catch') => {
       this.controlsDock.classList.toggle('hidden', inMiniGame);
       this.miniGameHud.classList.toggle('hidden', !inMiniGame);
@@ -944,6 +989,9 @@ export class UIController {
       this.mgBestScoreEl.textContent = `${summary.bestScore} 分`;
       this.mgNewRecordEl.classList.toggle('hidden', !summary.isNewRecord);
       this.mgStatSubEl.textContent = formatMiniGameStatDeltas(config);
+      // 泡泡每日次數用完時，不顯示「再玩一次」
+      const canReplay = summary.gameId !== 'bubble' || this.petManager.getBubblePlaysLeft() > 0;
+      this.mgReplayBtn.classList.toggle('hidden', !canReplay);
       this.miniGameResult.classList.remove('hidden');
     });
 
