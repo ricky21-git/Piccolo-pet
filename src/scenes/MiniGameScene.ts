@@ -1,7 +1,13 @@
 import Phaser from 'phaser';
 import { attachOutfitLayer } from '../managers/OutfitManager';
 import type { PetManager } from '../core/PetManager';
-import { bindResponsiveCamera, GAME_HEIGHT, GAME_WIDTH } from '../game/config';
+import {
+  bindResponsiveCamera,
+  GAME_HEIGHT,
+  GAME_WIDTH,
+  showSceneFloatingText,
+  type FloatingTextTone
+} from '../game/config';
 import type { SoundManager } from '../managers/SoundManager';
 
 type DropKind = 'bone' | 'ball' | 'poop';
@@ -339,16 +345,16 @@ export class MiniGameScene extends Phaser.Scene {
     if (item.kind === 'bone') {
       this.score += 10;
       this.soundManager?.playBark();
-      this.spawnScorePopup(item.obj.x, item.obj.y, '+10', '#ffe680');
+      this.spawnScorePopup(item.obj.x, item.obj.y, '+10', 'coin');
     } else if (item.kind === 'ball') {
       this.score += 20;
       this.soundManager?.playHappyBark();
-      this.spawnScorePopup(item.obj.x, item.obj.y, '+20', '#7bed9f');
+      this.spawnScorePopup(item.obj.x, item.obj.y, '+20', 'good');
     } else {
       this.score = Math.max(0, this.score - 15);
       this.soundManager?.playGrowl();
       this.cameras.main.shake(220, 0.015);
-      this.spawnScorePopup(item.obj.x, item.obj.y, '-15', '#ff6b81');
+      this.spawnScorePopup(item.obj.x, item.obj.y, '-15', 'warn');
     }
 
     this.game.events.emit('minigame-hud-update', {
@@ -357,28 +363,9 @@ export class MiniGameScene extends Phaser.Scene {
     });
   }
 
-  private spawnScorePopup(x: number, y: number, label: string, color: string): void {
-    const txt = this.add
-      .text(x, y, label, {
-        fontFamily: '"Courier New", monospace',
-        fontSize: '18px',
-        fontStyle: 'bold',
-        color,
-        stroke: '#0b0d17',
-        strokeThickness: 4,
-        resolution: 2
-      })
-      .setOrigin(0.5)
-      .setDepth(60);
-
-    this.tweens.add({
-      targets: txt,
-      y: y - 38,
-      alpha: 0,
-      duration: 620,
-      ease: 'Cubic.easeOut',
-      onComplete: () => txt.destroy()
-    });
+  /** 分數飄字交給原生 DOM 顯示，避免 canvas 縮放後文字模糊 */
+  private spawnScorePopup(x: number, y: number, label: string, tone: FloatingTextTone): void {
+    showSceneFloatingText(this, x, y, label, tone);
   }
 
   // ==================== 30 秒結算 ====================
