@@ -146,18 +146,21 @@ export class OutfitLayer {
     this.hidePet();
   }
 
+  /**
+   * 隱藏狗狗本體：裁切成 0×0 讓它畫不出任何像素。
+   * 不能用 cameraFilter / visible / alpha 0，因為 Phaser 的點擊判定會用 willRender() 略過這些物件，
+   * 穿上衣服後就摸不到狗狗了；裁切則保留原本的點擊範圍，換影格時也會自動沿用。
+   */
   private hidePet(): void {
     if (this.petHidden) return;
     this.petHidden = true;
-    let mask = 0;
-    for (const cam of this.scene.cameras.cameras) mask |= cam.id;
-    this.pet.cameraFilter = mask;
+    this.pet.setCrop(0, 0, 0, 0);
   }
 
   private showPet(): void {
     if (!this.petHidden) return;
     this.petHidden = false;
-    this.pet.cameraFilter = 0;
+    this.pet.setCrop();
   }
 
   destroy(): void {
