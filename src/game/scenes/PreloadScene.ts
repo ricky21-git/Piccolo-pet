@@ -59,6 +59,12 @@ export class PreloadScene extends Phaser.Scene {
 
     // 載入 10 套服裝圖集（已離線去白底並與 pet / pet_extra 影格對齊，見 scripts/process_outfits.py）
     preloadOutfitSheets(this);
+
+    // 載入狗狗障礙賽 16-bit 像素素材
+    const agilityKeys = ['tunnel', 'seesaw_base', 'seesaw_plank', 'hoop', 'hurdle', 'weave_pole'];
+    for (const key of agilityKeys) {
+      this.load.image(`agility_${key}`, `assets/agility/${key}.png`);
+    }
   }
 
   create(): void {
@@ -112,6 +118,14 @@ export class PreloadScene extends Phaser.Scene {
 
     // 3.6 服裝圖集同樣使用 NEAREST 濾鏡
     finalizeOutfitSheets(this);
+
+    // 3.7 障礙賽素材套用 NEAREST 濾鏡維持 16-bit 銳利像素邊緣
+    for (const key of ['tunnel', 'seesaw_base', 'seesaw_plank', 'hoop', 'hurdle', 'weave_pole']) {
+      const texKey = `agility_${key}`;
+      if (this.textures.exists(texKey)) {
+        this.textures.get(texKey).setFilter(Phaser.Textures.FilterMode.NEAREST);
+      }
+    }
 
     // 4. 建立寵物動畫
     this.createPetAnimations();

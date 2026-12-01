@@ -19,6 +19,7 @@ pnpm-debug.log*
 raw_sounds/
 raw_encounters/
 raw_outfits/
+raw_agility/
 
 # Editor / OS
 .vscode/
