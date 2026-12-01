@@ -72,12 +72,21 @@ import {
 const INSTALL_BANNER_DISMISSED_KEY = 'pixel_pet_install_banner_dismissed';
 
 const CONSUMABLE_IDS: ConsumableItemId[] = [
+  'dogBiscuit',
   'dentalBone',
+  'puppuccino',
+  'chickenJerky',
+  'salmonSushi',
   'steak',
+  'pumpkinSoup',
   'cake',
+  'wagyuFeast',
   'bathBomb',
   'energyDrink',
-  'medicine'
+  'groomingSpa',
+  'trainingManual',
+  'medicine',
+  'luckyBox'
 ];
 
 /**
@@ -1604,17 +1613,23 @@ export class UIController {
       }
     }
 
-    // 3. 傳奇玩具：啾啾骨頭玩具
-    const squeakyBtn = document.getElementById('btn-buy-squeakyToy');
-    if (squeakyBtn) {
-      if (state.unlockedItems.squeakyToy) {
-        squeakyBtn.textContent = '✓ 已擁有';
-        squeakyBtn.classList.add('is-owned');
-        squeakyBtn.classList.remove('is-disabled');
+    // 3. 傳奇玩具：永久解鎖類（啾啾骨頭玩具 / 智慧定時餵食器 / 招財幸運鈴鐺）
+    const simpleLegendary: Array<'squeakyToy' | 'autoFeeder' | 'luckyCollar'> = [
+      'squeakyToy',
+      'autoFeeder',
+      'luckyCollar'
+    ];
+    for (const lid of simpleLegendary) {
+      const btn = document.getElementById(`btn-buy-${lid}`);
+      if (!btn) continue;
+      if (state.unlockedItems[lid]) {
+        btn.textContent = '✓ 已擁有';
+        btn.classList.add('is-owned');
+        btn.classList.remove('is-disabled');
       } else {
-        squeakyBtn.textContent = `🪙 ${SHOP_PRICES.squeakyToy}`;
-        squeakyBtn.classList.remove('is-owned');
-        squeakyBtn.classList.toggle('is-disabled', state.coins < SHOP_PRICES.squeakyToy);
+        btn.textContent = `🪙 ${SHOP_PRICES[lid]}`;
+        btn.classList.remove('is-owned');
+        btn.classList.toggle('is-disabled', state.coins < SHOP_PRICES[lid]);
       }
     }
 

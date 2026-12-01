@@ -44,14 +44,25 @@ export const ROBOT_MAX_CHARGES = 3;
 
 /** 商店商品價格表 */
 export const SHOP_PRICES: Record<ShopItemId, number> = {
+  dogBiscuit: 10,
   dentalBone: 15,
+  puppuccino: 22,
+  chickenJerky: 28,
+  salmonSushi: 38,
   steak: 45,
+  pumpkinSoup: 55,
   cake: 80,
+  wagyuFeast: 120,
   bathBomb: 25,
   energyDrink: 35,
+  groomingSpa: 50,
+  trainingManual: 45,
   medicine: 60,
+  luckyBox: 30,
   squeakyToy: 100,
+  autoFeeder: 180,
   robotVacuum: 250,
+  luckyCollar: 320,
   goldenBall: 500
 };
 
@@ -124,16 +135,27 @@ export class PetManager {
       isMuted: false,
       coins: 50,
       inventory: {
+        dogBiscuit: 0,
         dentalBone: 0,
+        puppuccino: 0,
+        chickenJerky: 0,
+        salmonSushi: 0,
         steak: 0,
+        pumpkinSoup: 0,
         cake: 0,
+        wagyuFeast: 0,
         bathBomb: 0,
         energyDrink: 0,
-        medicine: 0
+        groomingSpa: 0,
+        trainingManual: 0,
+        medicine: 0,
+        luckyBox: 0
       },
       unlockedItems: {
         squeakyToy: false,
+        autoFeeder: false,
         robotVacuum: false,
+        luckyCollar: false,
         goldenBall: false
       },
       cleanBuffUntil: 0,
@@ -207,13 +229,23 @@ export class PetManager {
           : raw.lastSaved || now;
 
       const rawInv = raw.inventory;
+      const safeCount = (v: unknown): number => (typeof v === 'number' ? Math.max(0, v) : 0);
       const safeInventory: PetInventory = {
-        dentalBone: typeof rawInv?.dentalBone === 'number' ? Math.max(0, rawInv.dentalBone) : 0,
-        steak: typeof rawInv?.steak === 'number' ? Math.max(0, rawInv.steak) : 0,
-        cake: typeof rawInv?.cake === 'number' ? Math.max(0, rawInv.cake) : 0,
-        bathBomb: typeof rawInv?.bathBomb === 'number' ? Math.max(0, rawInv.bathBomb) : 0,
-        energyDrink: typeof rawInv?.energyDrink === 'number' ? Math.max(0, rawInv.energyDrink) : 0,
-        medicine: typeof rawInv?.medicine === 'number' ? Math.max(0, rawInv.medicine) : 0
+        dogBiscuit: safeCount(rawInv?.dogBiscuit),
+        dentalBone: safeCount(rawInv?.dentalBone),
+        puppuccino: safeCount(rawInv?.puppuccino),
+        chickenJerky: safeCount(rawInv?.chickenJerky),
+        salmonSushi: safeCount(rawInv?.salmonSushi),
+        steak: safeCount(rawInv?.steak),
+        pumpkinSoup: safeCount(rawInv?.pumpkinSoup),
+        cake: safeCount(rawInv?.cake),
+        wagyuFeast: safeCount(rawInv?.wagyuFeast),
+        bathBomb: safeCount(rawInv?.bathBomb),
+        energyDrink: safeCount(rawInv?.energyDrink),
+        groomingSpa: safeCount(rawInv?.groomingSpa),
+        trainingManual: safeCount(rawInv?.trainingManual),
+        medicine: safeCount(rawInv?.medicine),
+        luckyBox: safeCount(rawInv?.luckyBox)
       };
 
       const rawUnlocked = raw.unlockedItems;
@@ -222,7 +254,9 @@ export class PetManager {
         (typeof rawInv?.goldenBall === 'number' && rawInv.goldenBall > 0);
       const safeUnlocked: UnlockedItems = {
         squeakyToy: Boolean(rawUnlocked?.squeakyToy),
+        autoFeeder: Boolean(rawUnlocked?.autoFeeder),
         robotVacuum: Boolean(rawUnlocked?.robotVacuum),
+        luckyCollar: Boolean(rawUnlocked?.luckyCollar),
         goldenBall: migratedGolden
       };
 
@@ -421,8 +455,9 @@ export class PetManager {
     const poops = this.state.poopCount;
     const bed = this.state.currentBed;
 
+    const hungerScale = this.state.unlockedItems.autoFeeder ? 0.5 : 1;
     if (this.state.isSleeping) {
-      this.state.hunger = this.clampWithFloor(this.state.hunger - 1.5, 15);
+      this.state.hunger = this.clampWithFloor(this.state.hunger - 1.5 * hungerScale, 15);
       // 依小窩款式決定睡眠恢復倍率（1x / 1.25x / 1.5x / 2x）
       if (bed === 'castle') {
         this.state.health = this.clamp(this.state.health + 6);
@@ -438,7 +473,7 @@ export class PetManager {
         this.state.happiness = this.clampWithFloor(this.state.happiness - 0.5, 15);
       }
     } else {
-      this.state.hunger = this.clampWithFloor(this.state.hunger - 3, 15);
+      this.state.hunger = this.clampWithFloor(this.state.hunger - 3 * hungerScale, 15);
       const happyDrop = bed === 'woodhouse' || bed === 'castle' ? 1.5 : 2.5;
       this.state.happiness = this.clampWithFloor(this.state.happiness - happyDrop, 15);
     }
@@ -576,7 +611,9 @@ export class PetManager {
   applyOutdoorResult(summary: OutdoorSummary): void {
     this.ensureDailyTasksCurrent();
     this.state.dailyTasks.walkCount += 1;
-    this.state.coins = Math.max(0, this.state.coins + summary.coins);
+    const coinBonusMult = this.state.unlockedItems.luckyCollar ? 1.2 : 1;
+    const outdoorCoins = Math.round(summary.coins * coinBonusMult);
+    this.state.coins = Math.max(0, this.state.coins + outdoorCoins);
     if (summary.dentalBones > 0) {
       this.state.inventory.dentalBone += summary.dentalBones;
     }
@@ -617,7 +654,9 @@ export class PetManager {
   applyRunResult(summary: RunSummary): RunResult {
     this.ensureDailyTasksCurrent();
     this.state.dailyTasks.walkCount += 1;
-    this.state.coins = Math.max(0, this.state.coins + summary.coins);
+    const coinBonusMult = this.state.unlockedItems.luckyCollar ? 1.2 : 1;
+    const outdoorCoins = Math.round(summary.coins * coinBonusMult);
+    this.state.coins = Math.max(0, this.state.coins + outdoorCoins);
     this.state.happiness = this.clamp(this.state.happiness + summary.happinessDelta);
     this.state.health = this.clamp(this.state.health + summary.healthDelta);
     this.state.hygiene = this.clamp(this.state.hygiene + summary.hygieneDelta);
@@ -1469,7 +1508,10 @@ export class PetManager {
   applyMiniGameReward(gameId: MiniGameId, score: number): MiniGameSummary {
     const config = getMiniGameConfig(gameId);
     const safeScore = Math.max(0, Math.floor(score));
-    const earnedCoins = Math.floor(safeScore / config.coinDivisor);
+    const baseCoins = Math.floor(safeScore / config.coinDivisor);
+    const earnedCoins = this.state.unlockedItems.luckyCollar
+      ? Math.round(baseCoins * 1.2)
+      : baseCoins;
 
     this.state.coins = Math.max(0, this.state.coins + earnedCoins);
     this.state.happiness = this.clamp(this.state.happiness + config.happinessDelta);
@@ -1579,6 +1621,40 @@ export class PetManager {
       };
     }
 
+    if (itemId === 'autoFeeder') {
+      if (this.state.unlockedItems.autoFeeder) {
+        return { success: false, message: '已經擁有智慧定時餵食器囉！' };
+      }
+      if (this.state.coins < SHOP_PRICES.autoFeeder) {
+        return { success: false, lockedShake: true, message: '金幣不足，快去玩小遊戲賺錢吧！' };
+      }
+      this.state.coins -= SHOP_PRICES.autoFeeder;
+      this.state.unlockedItems.autoFeeder = true;
+      void this.save();
+      this.notify();
+      return {
+        success: true,
+        message: '🥣 解鎖智慧定時餵食器！日常飽食度下降速度減半！'
+      };
+    }
+
+    if (itemId === 'luckyCollar') {
+      if (this.state.unlockedItems.luckyCollar) {
+        return { success: false, message: '已經擁有招財幸運鈴鐺囉！' };
+      }
+      if (this.state.coins < SHOP_PRICES.luckyCollar) {
+        return { success: false, lockedShake: true, message: '金幣不足，快去玩小遊戲賺錢吧！' };
+      }
+      this.state.coins -= SHOP_PRICES.luckyCollar;
+      this.state.unlockedItems.luckyCollar = true;
+      void this.save();
+      this.notify();
+      return {
+        success: true,
+        message: '🔔 解鎖招財幸運鈴鐺！小遊戲與散步金幣額外 +20%！'
+      };
+    }
+
     if (itemId === 'robotVacuum') {
       if (this.state.unlockedItems.robotVacuum) {
         return this.rechargeRobot();
@@ -1605,9 +1681,9 @@ export class PetManager {
     }
     this.state.coins -= price;
 
-    // 活力能量飲：即使正在睡覺也能直接喝下立刻喚醒
-    if (itemId === 'energyDrink') {
-      return this.applyConsumableEffect('energyDrink', false);
+    // 活力能量飲與幸運扭蛋禮盒：即使正在睡覺也能直接開啟使用
+    if (itemId === 'energyDrink' || itemId === 'luckyBox') {
+      return this.applyConsumableEffect(itemId, false);
     }
 
     // 其他消耗品：若正在睡覺則貼心存入背包，清醒時直接享用
@@ -1629,7 +1705,7 @@ export class PetManager {
     if (this.state.inventory[itemId] <= 0) {
       return { success: false, message: '背包裡沒有這個道具囉！' };
     }
-    if (itemId !== 'energyDrink' && this.state.isSleeping) {
+    if (itemId !== 'energyDrink' && itemId !== 'luckyBox' && this.state.isSleeping) {
       return { success: false, message: '狗狗還在睡覺，先開燈再使用吧！' };
     }
     return this.applyConsumableEffect(itemId, true);
@@ -1646,6 +1722,21 @@ export class PetManager {
     const foodMult = mealSync ? 1.2 : 1;
 
     switch (itemId) {
+      case 'dogBiscuit': {
+        const h = Math.round(12 * foodMult);
+        const m = Math.round(10 * foodMult);
+        this.state.hunger = this.clamp(this.state.hunger + h);
+        this.state.happiness = this.clamp(this.state.happiness + m);
+        res = {
+          success: true,
+          mealSync,
+          message: mealSync
+            ? `🍽️ 和主人一起吃蜂蜜起司餅乾！飽食 +${h}、心情 +${m} (+20%)`
+            : '🍪 咔滋咔滋！蜂蜜起司餅乾：飽食 +12、心情 +10',
+          triggerRoomAction: 'feed'
+        };
+        break;
+      }
       case 'dentalBone': {
         const h = Math.round(15 * foodMult);
         this.state.hunger = this.clamp(this.state.hunger + h);
@@ -1656,6 +1747,52 @@ export class PetManager {
           message: mealSync
             ? `🍽️ 和主人一起吃潔牙骨！飽食 +${h}、清潔 +10 (+20%)`
             : '🦴 啃潔牙骨！飽食 +15、清潔 +10',
+          triggerRoomAction: 'feed'
+        };
+        break;
+      }
+      case 'puppuccino': {
+        const h = Math.round(10 * foodMult);
+        const m = Math.round(28 * foodMult);
+        this.state.hunger = this.clamp(this.state.hunger + h);
+        this.state.happiness = this.clamp(this.state.happiness + m);
+        res = {
+          success: true,
+          mealSync,
+          message: mealSync
+            ? `🍽️ 下午茶奶泡杯！飽食 +${h}、心情 +${m} (+20%)`
+            : '🍦 舔光狗狗奶泡杯！飽食 +10、心情 +28',
+          triggerRoomAction: 'feed'
+        };
+        break;
+      }
+      case 'chickenJerky': {
+        const h = Math.round(30 * foodMult);
+        const m = Math.round(12 * foodMult);
+        this.state.hunger = this.clamp(this.state.hunger + h);
+        this.state.happiness = this.clamp(this.state.happiness + m);
+        this.state.health = this.clamp(this.state.health + 8);
+        res = {
+          success: true,
+          mealSync,
+          message: mealSync
+            ? `🍽️ 香噴噴炭烤雞肉乾！飽食 +${h}、心情 +${m}、健康 +8 (+20%)`
+            : '🍗 炭烤雞肉乾！飽食 +30、心情 +12、健康 +8',
+          triggerRoomAction: 'feed'
+        };
+        break;
+      }
+      case 'salmonSushi': {
+        const h = Math.round(35 * foodMult);
+        this.state.hunger = this.clamp(this.state.hunger + h);
+        this.state.health = this.clamp(this.state.health + 22);
+        this.state.hygiene = this.clamp(this.state.hygiene + 10);
+        res = {
+          success: true,
+          mealSync,
+          message: mealSync
+            ? `🍽️ 鮮美鮭魚壽司！飽食 +${h}、健康 +22、清潔 +10 (+20%)`
+            : '🍣 鮭魚鮮食壽司！毛色亮晶晶：飽食 +35、健康 +22、清潔 +10',
           triggerRoomAction: 'feed'
         };
         break;
@@ -1671,6 +1808,22 @@ export class PetManager {
           message: mealSync
             ? `🍽️ 和主人一起吃戰斧牛排！飽食 +${h}、心情 +${m} (+20%)`
             : '🥩 享用頂級戰斧牛排！飽食 +60、心情 +25',
+          triggerRoomAction: 'feed'
+        };
+        break;
+      }
+      case 'pumpkinSoup': {
+        const h = Math.round(50 * foodMult);
+        const m = Math.round(15 * foodMult);
+        this.state.hunger = this.clamp(this.state.hunger + h);
+        this.state.health = this.clamp(this.state.health + 30);
+        this.state.happiness = this.clamp(this.state.happiness + m);
+        res = {
+          success: true,
+          mealSync,
+          message: mealSync
+            ? `🍽️ 暖心南瓜嫩雞燉湯！飽食 +${h}、健康 +30、心情 +${m} (+20%)`
+            : '🍲 南瓜嫩雞燉湯！飽食 +50、健康 +30、心情 +15',
           triggerRoomAction: 'feed'
         };
         break;
@@ -1691,6 +1844,18 @@ export class PetManager {
         };
         break;
       }
+      case 'wagyuFeast': {
+        this.state.hunger = 100;
+        this.state.happiness = 100;
+        this.state.health = 100;
+        res = {
+          success: true,
+          mealSync,
+          message: '🍱 皇家和牛御膳！飽食／心情／健康全部補滿 100！',
+          triggerRoomAction: 'cake'
+        };
+        break;
+      }
       case 'bathBomb':
         this.state.hygiene = 100;
         this.state.cleanBuffUntil = Date.now() + 2 * 60 * 60 * 1000;
@@ -1700,6 +1865,43 @@ export class PetManager {
           triggerRoomAction: 'clean'
         };
         break;
+      case 'groomingSpa':
+        this.state.hygiene = 100;
+        this.state.happiness = this.clamp(this.state.happiness + 35);
+        this.state.cleanBuffUntil = Date.now() + 4 * 60 * 60 * 1000;
+        res = {
+          success: true,
+          message: '🧖 頂級美容 SPA！清潔滿百、心情 +35，4 小時內減緩變髒！',
+          triggerRoomAction: 'clean'
+        };
+        break;
+      case 'trainingManual': {
+        const skillNames: Record<SkillId, string> = {
+          sit: '坐下',
+          spin: '轉圈圈',
+          playDead: '裝死',
+          shake: '握手'
+        };
+        const skillIds: SkillId[] = ['sit', 'spin', 'playDead', 'shake'];
+        const unfinished = skillIds.filter((id) => this.state.skills[id] < 100);
+        if (unfinished.length > 0) {
+          const picked = unfinished[Math.floor(Math.random() * unfinished.length)];
+          this.state.skills[picked] = this.clamp(this.state.skills[picked] + 20);
+          res = {
+            success: true,
+            message: `📘 才藝特訓完成！「${skillNames[picked]}」熟練度 +20%（目前 ${this.state.skills[picked]}%）`,
+            triggerRoomAction: 'play'
+          };
+        } else {
+          this.state.happiness = this.clamp(this.state.happiness + 30);
+          res = {
+            success: true,
+            message: '📘 全部才藝已滿級！複習特訓心情 +30！',
+            triggerRoomAction: 'play'
+          };
+        }
+        break;
+      }
       case 'energyDrink':
         this.state.isSleeping = false;
         this.state.wokeUpAt = Date.now();
@@ -1711,6 +1913,46 @@ export class PetManager {
           triggerRoomAction: 'heal'
         };
         break;
+      case 'luckyBox': {
+        const roll = Math.random();
+        if (roll < 0.25) {
+          const bonus = 40 + Math.floor(Math.random() * 46); // 40 ~ 85 金幣
+          this.state.coins += bonus;
+          res = {
+            success: true,
+            bonusCoins: bonus,
+            message: `🎁 幸運扭蛋開出金幣大紅包！獲得 +${bonus} 🪙！`
+          };
+        } else if (roll < 0.4) {
+          const grandPool: Array<{ id: ConsumableItemId; name: string }> = [
+            { id: 'wagyuFeast', name: '🍱 皇家和牛御膳' },
+            { id: 'cake', name: '🎂 豪華寵物蛋糕' }
+          ];
+          const pick = grandPool[Math.floor(Math.random() * grandPool.length)];
+          this.state.inventory[pick.id] += 1;
+          res = {
+            success: true,
+            message: `🎁 超級大獎！開出 ${pick.name} ×1（已存入背包）`
+          };
+        } else {
+          const normalPool: Array<{ id: ConsumableItemId; name: string }> = [
+            { id: 'puppuccino', name: '🍦 狗狗奶泡杯' },
+            { id: 'chickenJerky', name: '🍗 炭烤雞肉乾' },
+            { id: 'salmonSushi', name: '🍣 鮭魚鮮食壽司' },
+            { id: 'steak', name: '🥩 頂級戰斧牛排' },
+            { id: 'pumpkinSoup', name: '🍲 南瓜嫩雞燉湯' },
+            { id: 'groomingSpa', name: '🧖 頂級美容 SPA 券' },
+            { id: 'trainingManual', name: '📘 才藝特訓手冊' }
+          ];
+          const pick = normalPool[Math.floor(Math.random() * normalPool.length)];
+          this.state.inventory[pick.id] += 1;
+          res = {
+            success: true,
+            message: `🎁 扭蛋驚喜！獲得 ${pick.name} ×1（已存入背包）`
+          };
+        }
+        break;
+      }
       case 'medicine':
       default:
         this.state.health = 100;

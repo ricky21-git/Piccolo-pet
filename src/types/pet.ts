@@ -14,26 +14,48 @@ export interface PoopPosition {
 
 /** 玩家購買的消耗品背包 */
 export interface PetInventory {
+  /** 🍪 蜂蜜起司餅乾 */
+  dogBiscuit: number;
   /** 🦴 潔牙骨 */
   dentalBone: number;
+  /** 🍦 狗狗奶泡杯 */
+  puppuccino: number;
+  /** 🍗 炭烤雞肉乾 */
+  chickenJerky: number;
+  /** 🍣 鮭魚鮮食壽司 */
+  salmonSushi: number;
   /** 🥩 頂級戰斧牛排 */
   steak: number;
+  /** 🍲 南瓜嫩雞燉湯 */
+  pumpkinSoup: number;
   /** 🎂 豪華寵物蛋糕 */
   cake: number;
+  /** 🍱 皇家和牛御膳 */
+  wagyuFeast: number;
   /** 🫧 香氛泡泡浴球 */
   bathBomb: number;
   /** ⚡ 活力能量飲 */
   energyDrink: number;
+  /** 🧖 頂級美容 SPA 券 */
+  groomingSpa: number;
+  /** 📘 才藝特訓手冊 */
+  trainingManual: number;
   /** 💊 特效營養劑 */
   medicine: number;
+  /** 🎁 幸運扭蛋禮盒 */
+  luckyBox: number;
 }
 
 /** 永久解鎖的傳奇玩具狀態 */
 export interface UnlockedItems {
   /** 🧸 啾啾骨頭玩具（摸頭額外 +2 心情 + 啾啾聲） */
   squeakyToy: boolean;
+  /** 🥣 智慧定時餵食器（飽食度下降速度減半） */
+  autoFeeder: boolean;
   /** 🧹 自動掃地機器人（大便超過 10 分鐘自動清理，每 3 次需充電） */
   robotVacuum: boolean;
+  /** 🔔 招財幸運鈴鐺（小遊戲與散步金幣額外 +20%） */
+  luckyCollar: boolean;
   /** 🎾 傳說彈力黃金球（金色網球尾跡 + 心情補滿 + 機率撿金幣） */
   goldenBall: boolean;
 }
@@ -75,24 +97,44 @@ export type ShopCategory = 'food' | 'care' | 'legendary' | 'bed' | 'outfit';
 
 /** 全部商店商品 ID */
 export type ShopItemId =
+  | 'dogBiscuit'
   | 'dentalBone'
+  | 'puppuccino'
+  | 'chickenJerky'
+  | 'salmonSushi'
   | 'steak'
+  | 'pumpkinSoup'
   | 'cake'
+  | 'wagyuFeast'
   | 'bathBomb'
   | 'energyDrink'
+  | 'groomingSpa'
+  | 'trainingManual'
   | 'medicine'
+  | 'luckyBox'
   | 'squeakyToy'
+  | 'autoFeeder'
   | 'robotVacuum'
+  | 'luckyCollar'
   | 'goldenBall';
 
 /** 消耗品 ID（可存入背包使用） */
 export type ConsumableItemId =
+  | 'dogBiscuit'
   | 'dentalBone'
+  | 'puppuccino'
+  | 'chickenJerky'
+  | 'salmonSushi'
   | 'steak'
+  | 'pumpkinSoup'
   | 'cake'
+  | 'wagyuFeast'
   | 'bathBomb'
   | 'energyDrink'
-  | 'medicine';
+  | 'groomingSpa'
+  | 'trainingManual'
+  | 'medicine'
+  | 'luckyBox';
 
 /** 傳說彈力黃金球解鎖條件檢核狀態 */
 export interface GoldenBallRequirementStatus {
