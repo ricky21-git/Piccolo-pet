@@ -77,7 +77,7 @@ export const MINI_GAME_CONFIGS: readonly MiniGameConfig[] = [
     location: 'home',
     emoji: '🧩',
     title: '圖鑑翻牌',
-    desc: '60 秒翻牌配對，牌面是你在公園遇過的夥伴',
+    desc: '可選簡單／普通／困難翻牌配對，牌面是你在公園遇過的夥伴',
     hint: '🃏 翻開兩張一樣的牌就能配對！',
     resultTitle: '🧩 翻牌結束！結算結果',
     sceneKey: 'MemoryScene',
