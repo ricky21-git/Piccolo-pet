@@ -2267,3 +2267,178 @@ body {
   flex-direction: column;
   gap: 8px;
 }
+
+/* 狗狗障礙賽原生高解析度 DOM 疊層（避免 Phaser pixelArt canvas 縮放導致文字模糊） */
+.agility-ui-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 24;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 58px 14px 16px;
+  font-family: inherit;
+}
+
+.agility-top-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.agility-banner {
+  background: rgba(20, 25, 40, 0.86);
+  color: #fff7cc;
+  border: 2px solid rgba(255, 230, 128, 0.8);
+  border-radius: 12px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.3;
+  text-align: center;
+  max-width: 96%;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+}
+
+.agility-sub-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  background: rgba(20, 25, 40, 0.78);
+  color: #e6eefc;
+  border: 1.5px solid rgba(255, 255, 255, 0.25);
+}
+
+.agility-sub-badge.is-good {
+  color: #7bed9f;
+  border-color: rgba(123, 237, 159, 0.7);
+}
+
+.agility-sub-badge.is-warn {
+  color: #ffb142;
+  border-color: rgba(255, 177, 66, 0.8);
+}
+
+.agility-sub-badge.is-hidden {
+  display: none;
+}
+
+.agility-tilt-btn {
+  pointer-events: auto;
+  background: #2e7d4f;
+  color: #fff7cc;
+  border: 2px solid #ffe680;
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #18452b;
+  touch-action: manipulation;
+}
+
+.agility-tilt-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #18452b;
+}
+
+.agility-tilt-btn.is-hidden {
+  display: none;
+}
+
+.agility-swipe-hint {
+  align-self: center;
+  font-size: 20px;
+  font-weight: 900;
+  color: #ffe680;
+  text-shadow:
+    -1.5px -1.5px 0 #1b1d2e,
+    1.5px -1.5px 0 #1b1d2e,
+    -1.5px 1.5px 0 #1b1d2e,
+    1.5px 1.5px 0 #1b1d2e;
+  animation: agility-swipe-nudge 0.85s ease-in-out infinite alternate;
+}
+
+.agility-swipe-hint.is-hidden {
+  display: none;
+}
+
+@keyframes agility-swipe-nudge {
+  from {
+    transform: translateX(-10px);
+  }
+  to {
+    transform: translateX(14px);
+  }
+}
+
+.agility-controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 340px;
+  margin: 0 auto;
+}
+
+.agility-controls.is-hidden {
+  display: none;
+}
+
+.agility-btn {
+  pointer-events: auto;
+  flex: 1;
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 2.5px solid #8fa3c7;
+  background: rgba(30, 39, 62, 0.94);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  box-shadow: 0 4px 0 #141928;
+  transition: transform 0.06s ease, background-color 0.1s ease, border-color 0.1s ease;
+}
+
+.agility-btn:active,
+.agility-btn.is-pressed {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #141928;
+  background: #2e7d4f;
+  border-color: #ffe680;
+}
+
+.agility-btn.is-highlight {
+  background: #2e7d4f;
+  border-color: #ffe680;
+  color: #fff7cc;
+  box-shadow: 0 0 0 2px rgba(255, 230, 128, 0.35), 0 4px 0 #18452b;
+}
+
+.agility-btn.is-dim {
+  background: rgba(26, 33, 52, 0.85);
+  border-color: #4b5775;
+  color: #9aa7c7;
+}
+
+.agility-btn.is-jump {
+  max-width: 220px;
+  background: #d96b27;
+  border-color: #ffe680;
+  color: #fff7cc;
+  box-shadow: 0 4px 0 #7a380f;
+}

@@ -49,6 +49,7 @@ const MISTAKE_PENALTY_MS = 1000;
 
 /**
  * 狗狗障礙賽（5 種障礙關卡，計時挑戰）
+ * 所有文字與操作按鈕皆使用原生高解析度 DOM 疊層渲染，確保手機與高 DPI 螢幕字體銳利不模糊。
  * 1. 隧道（tunnel）：往右快速滑動鑽過
  * 2. 蹺蹺板（seesaw）：支援手機左右傾斜感應（陀螺儀）＋ 畫面左右按鈕 / 鍵盤方向鍵保持平衡
  * 3. 跳彩圈（hoop）：時機條指針進入綠色區時點擊跳躍
@@ -72,9 +73,15 @@ export class AgilityScene extends Phaser.Scene {
   private finishedMs = 0;
   private isGameOver = false;
 
-  // 常駐關卡指引條（讓玩家每一關都清楚怎麼操作）
-  private bannerBg?: Phaser.GameObjects.Graphics;
-  private bannerText?: Phaser.GameObjects.Text;
+  // 原生高解析度 DOM 疊層（文字與操作按鈕）
+  private uiLayer?: HTMLDivElement;
+  private bannerEl?: HTMLDivElement;
+  private statusBadgeEl?: HTMLDivElement;
+  private tiltPermBtnEl?: HTMLButtonElement;
+  private swipeHintEl?: HTMLDivElement;
+  private controlsEl?: HTMLDivElement;
+  private leftCtrlBtn?: HTMLButtonElement;
+  private rightCtrlBtn?: HTMLButtonElement;
 
   // 鍵盤支援（桌面操作）
   private cursors?: Phaser.Types.Input.Keyboard.CursorKeys;
@@ -92,10 +99,6 @@ export class AgilityScene extends Phaser.Scene {
   private plank?: Phaser.GameObjects.Container;
   private meterMarker?: Phaser.GameObjects.Rectangle;
   private progressFill?: Phaser.GameObjects.Rectangle;
-  private seesawStatusText?: Phaser.GameObjects.Text;
-  private seesawTiltBadge?: Phaser.GameObjects.Text;
-  private seesawLeftBtn?: Phaser.GameObjects.Container;
-  private seesawRightBtn?: Phaser.GameObjects.Container;
   private seesawTouchDir: -1 | 0 | 1 = 0;
 
   // 手機陀螺儀狀態
@@ -120,10 +123,6 @@ export class AgilityScene extends Phaser.Scene {
   // 繞桿
   private weaveStep = 0;
   private weaveExpected: 'left' | 'right' = 'left';
-  private weaveLeftBg?: Phaser.GameObjects.Rectangle;
-  private weaveRightBg?: Phaser.GameObjects.Rectangle;
-  private weaveLeftLabel?: Phaser.GameObjects.Text;
-  private weaveRightLabel?: Phaser.GameObjects.Text;
   private weaveProgressFill?: Phaser.GameObjects.Rectangle;
 
   private hudTimer?: Phaser.Time.TimerEvent;
@@ -154,7 +153,7 @@ export class AgilityScene extends Phaser.Scene {
 
     drawParkBackdrop(this, resolveOutdoorTimePeriod(), GRASS_TOP);
     this.drawCourseDecor();
-    this.createBanner();
+    this.createDomOverlay();
 
     this.pet = this.add
       .sprite(-40, GROUND_Y, 'pet', 3)
@@ -179,6 +178,7 @@ export class AgilityScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.hudTimer?.remove();
       this.teardownDeviceOrientation();
+      this.destroyDomOverlay();
       this.input.keyboard?.off('keydown-SPACE', this.handleSpaceKey, this);
       this.input.keyboard?.off('keydown-UP', this.handleSpaceKey, this);
       this.input.keyboard?.off('keydown-LEFT', this.handleLeftKey, this);
@@ -207,6 +207,93 @@ export class AgilityScene extends Phaser.Scene {
   /** 5 關：5 種障礙各出現一次，隨機打亂順序 */
   private buildCourse(): ObstacleKind[] {
     return Phaser.Utils.Array.Shuffle<ObstacleKind>([...ALL_OBSTACLES]);
+  }
+
+  // ==================== 原生高解析度 DOM 疊層 ====================
+
+  private createDomOverlay(): void {
+    this.destroyDomOverlay();
+    const host = document.getElementById('game-container')?.parentElement;
+    if (!host) return;
+
+    const layer = document.createElement('div');
+    layer.className = 'agility-ui-layer';
+
+    const topStack = document.createElement('div');
+    topStack.className = 'agility-top-stack';
+
+    const banner = document.createElement('div');
+    banner.className = 'agility-banner';
+
+    const statusBadge = document.createElement('div');
+    statusBadge.className = 'agility-sub-badge is-hidden';
+
+    const tiltBtn = document.createElement('button');
+    tiltBtn.type = 'button';
+    tiltBtn.className = 'agility-tilt-btn is-hidden';
+    tiltBtn.textContent = '📱 點此開啟手機左右傾斜感應';
+    tiltBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void this.requestTiltPermission();
+    });
+
+    topStack.append(banner, statusBadge, tiltBtn);
+
+    const swipeHint = document.createElement('div');
+    swipeHint.className = 'agility-swipe-hint is-hidden';
+    swipeHint.textContent = '👉  👉  👉';
+
+    const controls = document.createElement('div');
+    controls.className = 'agility-controls is-hidden';
+
+    layer.append(topStack, swipeHint, controls);
+    host.appendChild(layer);
+
+    this.uiLayer = layer;
+    this.bannerEl = banner;
+    this.statusBadgeEl = statusBadge;
+    this.tiltPermBtnEl = tiltBtn;
+    this.swipeHintEl = swipeHint;
+    this.controlsEl = controls;
+  }
+
+  private destroyDomOverlay(): void {
+    this.uiLayer?.remove();
+    this.uiLayer = undefined;
+    this.bannerEl = undefined;
+    this.statusBadgeEl = undefined;
+    this.tiltPermBtnEl = undefined;
+    this.swipeHintEl = undefined;
+    this.controlsEl = undefined;
+    this.leftCtrlBtn = undefined;
+    this.rightCtrlBtn = undefined;
+  }
+
+  private setBanner(text: string): void {
+    if (this.bannerEl) this.bannerEl.textContent = text;
+  }
+
+  private setStatusBadge(text: string | null, tone: 'neutral' | 'good' | 'warn' = 'neutral'): void {
+    if (!this.statusBadgeEl) return;
+    if (!text) {
+      this.statusBadgeEl.className = 'agility-sub-badge is-hidden';
+      return;
+    }
+    const toneClass = tone === 'good' ? 'is-good' : tone === 'warn' ? 'is-warn' : '';
+    this.statusBadgeEl.className = `agility-sub-badge ${toneClass}`.trim();
+    this.statusBadgeEl.textContent = text;
+  }
+
+  private clearControls(): void {
+    this.swipeHintEl?.classList.add('is-hidden');
+    this.tiltPermBtnEl?.classList.add('is-hidden');
+    this.setStatusBadge(null);
+    if (this.controlsEl) {
+      this.controlsEl.innerHTML = '';
+      this.controlsEl.classList.add('is-hidden');
+    }
+    this.leftCtrlBtn = undefined;
+    this.rightCtrlBtn = undefined;
   }
 
   // ==================== 手機陀螺儀感應 ====================
@@ -253,13 +340,16 @@ export class AgilityScene extends Phaser.Scene {
       if (res === 'granted') {
         this.tiltPermissionState = 'granted';
         this.bindOrientationEvent();
+        this.tiltPermBtnEl?.classList.add('is-hidden');
         this.popup(OB_X, 185, '📱 傾斜感應已開啟！', 'good');
       } else {
         this.tiltPermissionState = 'denied';
+        this.tiltPermBtnEl?.classList.add('is-hidden');
         this.popup(OB_X, 185, '請使用下方左右按鈕平衡', 'warn');
       }
     } catch {
       this.tiltPermissionState = 'denied';
+      this.tiltPermBtnEl?.classList.add('is-hidden');
     }
   }
 
@@ -300,6 +390,7 @@ export class AgilityScene extends Phaser.Scene {
 
     if (kind === 'tunnel') {
       this.setBanner('🚇 往右快速滑動，鑽過隧道！');
+      this.swipeHintEl?.classList.remove('is-hidden');
       this.popup(OB_X, 195, '👉 往右滑動！', 'coin');
     } else if (kind === 'seesaw') {
       this.balance = 0;
@@ -310,6 +401,10 @@ export class AgilityScene extends Phaser.Scene {
       this.driftTimer = 900;
       this.pet.setPosition(OB_X - SEESAW_PLANK_W / 2 + 14, GROUND_Y - 36);
       this.setBanner('⚖️ 左右傾斜手機 或 按左右鍵保持在綠區！');
+      this.setStatusBadge('✨ 平衡中！保持在綠區', 'good');
+      if (this.tiltPermissionState === 'needed') {
+        this.tiltPermBtnEl?.classList.remove('is-hidden');
+      }
     } else if (kind === 'hoop') {
       this.hoopPhase = 0;
       this.hoopSpeed = 2.35 + this.stationIndex * 0.2;
@@ -334,6 +429,7 @@ export class AgilityScene extends Phaser.Scene {
     const kind = this.active;
     this.active = null;
     this.seesawTouchDir = 0;
+    this.clearControls();
 
     if (this.stationMistakes === 0) {
       this.cleanStations += 1;
@@ -427,11 +523,8 @@ export class AgilityScene extends Phaser.Scene {
     } else if (this.active === 'hurdle') {
       this.tryHurdleJump();
     } else if (this.active === 'seesaw') {
-      // 忽略點擊上方傾斜權限按鈕的區域
-      if (pointer.worldY > 195) {
-        this.seesawTouchDir = pointer.worldX < GAME_WIDTH / 2 ? -1 : 1;
-        this.updateSeesawButtonHighlight();
-      }
+      this.seesawTouchDir = pointer.worldX < GAME_WIDTH / 2 ? -1 : 1;
+      this.updateSeesawButtonHighlight();
     }
   }
 
@@ -478,7 +571,6 @@ export class AgilityScene extends Phaser.Scene {
   private updateSeesaw(delta: number): void {
     const dt = delta / 1000;
 
-    // 剛踏上蹺蹺板的前 0.45 秒緩衝，避免還沒看清就滑掉
     if (this.seesawGraceMs > 0) {
       this.seesawGraceMs = Math.max(0, this.seesawGraceMs - delta);
     }
@@ -491,7 +583,6 @@ export class AgilityScene extends Phaser.Scene {
     const graceScale = this.seesawGraceMs > 0 ? 0.35 : 1;
     const driftForce = (1.25 + this.stationIndex * 0.1) * graceScale;
 
-    // 整合三種操作：觸控按壓 > 鍵盤方向鍵 > 手機左右傾斜（gamma）
     let keyPush = 0;
     if (this.cursors?.left.isDown) keyPush -= 1;
     if (this.cursors?.right.isDown) keyPush += 1;
@@ -504,7 +595,6 @@ export class AgilityScene extends Phaser.Scene {
     const push = this.seesawTouchDir !== 0 ? this.seesawTouchDir : keyPush !== 0 ? keyPush : tiltPush;
 
     this.balanceVel += (this.driftDir * driftForce + push * 3.9) * dt;
-    // 較穩定的阻尼讓平衡手感可控、不會亂甩
     this.balanceVel *= Math.max(0, 1 - 2.3 * dt);
     this.balance += this.balanceVel * dt;
 
@@ -521,7 +611,6 @@ export class AgilityScene extends Phaser.Scene {
       this.holdProgressMs += delta;
     }
 
-    // 更新畫面
     const progress = Math.min(1, this.holdProgressMs / SEESAW_HOLD_MS);
     const angle = this.balance * 17;
     this.plank?.setAngle(angle);
@@ -529,19 +618,13 @@ export class AgilityScene extends Phaser.Scene {
     this.meterMarker?.setFillStyle(inZone ? 0x7bed9f : 0xff6b81);
     this.progressFill?.setSize(Math.max(0, 160 * progress), 7);
 
-    // 即時文字提示往哪邊修正
-    if (this.seesawStatusText) {
-      if (inZone) {
-        this.seesawStatusText.setText('✨ 平衡中！保持在綠區').setColor('#7bed9f');
-      } else if (this.balance > 0) {
-        this.seesawStatusText.setText('◀ 偏右了！往左傾斜 / 按左鍵').setColor('#ff9f43');
-      } else {
-        this.seesawStatusText.setText('偏左了！往右傾斜 / 按右鍵 ▶').setColor('#ff9f43');
-      }
-    }
-
-    if (this.seesawTiltBadge && this.tiltDetected) {
-      this.seesawTiltBadge.setText('📱 手機傾斜感應中').setColor('#7bed9f');
+    const tiltPrefix = this.tiltDetected ? '📱 ' : '';
+    if (inZone) {
+      this.setStatusBadge(`${tiltPrefix}✨ 平衡中！保持在綠區`, 'good');
+    } else if (this.balance > 0) {
+      this.setStatusBadge(`${tiltPrefix}◀ 偏右了！往左傾斜 / 按左鍵`, 'warn');
+    } else {
+      this.setStatusBadge(`${tiltPrefix}偏左了！往右傾斜 / 按右鍵 ▶`, 'warn');
     }
 
     const along = -SEESAW_PLANK_W / 2 + 16 + (SEESAW_PLANK_W - 32) * progress;
@@ -553,10 +636,8 @@ export class AgilityScene extends Phaser.Scene {
   }
 
   private updateSeesawButtonHighlight(): void {
-    const leftBg = this.seesawLeftBtn?.first as Phaser.GameObjects.Rectangle | undefined;
-    const rightBg = this.seesawRightBtn?.first as Phaser.GameObjects.Rectangle | undefined;
-    leftBg?.setFillStyle(this.seesawTouchDir === -1 ? 0x2e7d4f : 0x24304a, 0.92);
-    rightBg?.setFillStyle(this.seesawTouchDir === 1 ? 0x2e7d4f : 0x24304a, 0.92);
+    this.leftCtrlBtn?.classList.toggle('is-pressed', this.seesawTouchDir === -1);
+    this.rightCtrlBtn?.classList.toggle('is-pressed', this.seesawTouchDir === 1);
   }
 
   // ==================== 3. 跳彩圈 ====================
@@ -577,7 +658,7 @@ export class AgilityScene extends Phaser.Scene {
     }
   }
 
-  // ==================== 4. 跨欄連跳（新增關卡） ====================
+  // ==================== 4. 跨欄連跳 ====================
 
   private updateHurdle(delta: number): void {
     const dt = delta / 1000;
@@ -599,7 +680,6 @@ export class AgilityScene extends Phaser.Scene {
         this.pet.y = GROUND_Y;
         this.pet.setTexture('pet', 3);
 
-        // 檢查是否剛跨過下一道欄杆
         const targetX = HURDLE_XS[this.hurdleCleared];
         if (targetX !== undefined && this.pet.x >= targetX + 8) {
           this.hurdleCleared += 1;
@@ -616,7 +696,6 @@ export class AgilityScene extends Phaser.Scene {
       return;
     }
 
-    // 地面助跑
     this.pet.x += HURDLE_RUN_SPEED * dt;
     this.pet.setTexture('pet', 3);
 
@@ -626,7 +705,6 @@ export class AgilityScene extends Phaser.Scene {
       return;
     }
 
-    // 撞到跨欄：扣罰時並退回欄杆前重來
     if (this.pet.x >= nextHurdleX - 10) {
       this.addMistake('撞到欄杆了！');
       this.hurdleHitCooldownMs = 360;
@@ -646,7 +724,6 @@ export class AgilityScene extends Phaser.Scene {
 
     const dist = nextHurdleX - this.pet.x;
     if (dist > 78) {
-      // 太早跳提醒但不必硬卡住，直接讓狗狗小跳
       this.popup(this.pet.x, GROUND_Y - 56, '再靠近一點跳！', 'warn');
     }
     this.hurdleJumping = true;
@@ -655,7 +732,7 @@ export class AgilityScene extends Phaser.Scene {
     this.soundManager?.playClick();
   }
 
-  // ==================== 5. 繞桿衝刺（新增關卡） ====================
+  // ==================== 5. 繞桿衝刺 ====================
 
   private tryWeave(dir: 'left' | 'right'): void {
     if (this.active !== 'weave') return;
@@ -673,7 +750,6 @@ export class AgilityScene extends Phaser.Scene {
     this.weaveProgressFill?.setSize(160 * progress, 7);
     this.setBanner(`⚡ 照亮燈方向左右交替點擊！（${this.weaveStep}/${WEAVE_STEPS}）`);
 
-    // 狗狗沿著繞桿 S 型前進並切換前後景層次
     const targetX = Phaser.Math.Linear(86, 286, progress);
     const inFront = this.weaveStep % 2 === 1;
     const targetY = inFront ? GROUND_Y + 6 : GROUND_Y - 12;
@@ -694,27 +770,24 @@ export class AgilityScene extends Phaser.Scene {
 
   private refreshWeaveButtons(): void {
     const leftActive = this.weaveExpected === 'left';
-    this.weaveLeftBg
-      ?.setFillStyle(leftActive ? 0x2e7d4f : 0x1e2538, 0.95)
-      .setStrokeStyle(2.5, leftActive ? 0xffe680 : 0x4b5775);
-    this.weaveRightBg
-      ?.setFillStyle(!leftActive ? 0x2e7d4f : 0x1e2538, 0.95)
-      .setStrokeStyle(2.5, !leftActive ? 0xffe680 : 0x4b5775);
-    this.weaveLeftLabel?.setColor(leftActive ? '#fff7cc' : '#8a95b2');
-    this.weaveRightLabel?.setColor(!leftActive ? '#fff7cc' : '#8a95b2');
+    this.leftCtrlBtn?.classList.toggle('is-highlight', leftActive);
+    this.leftCtrlBtn?.classList.toggle('is-dim', !leftActive);
+    this.rightCtrlBtn?.classList.toggle('is-highlight', !leftActive);
+    this.rightCtrlBtn?.classList.toggle('is-dim', leftActive);
   }
 
-  // ==================== 繪製關卡（使用 Gemini 生成之 16-bit 像素素材） ====================
+  // ==================== 繪製關卡（16-bit 像素素材 + 原生高解析度按鈕） ====================
 
   private buildStation(kind: ObstacleKind): void {
     this.destroyStation();
+    this.clearControls();
+
     const add = <T extends Phaser.GameObjects.GameObject>(obj: T): T => {
       this.stationObjects.push(obj);
       return obj;
     };
 
     if (kind === 'tunnel') {
-      // 像素風藍黃條紋隧道
       add(
         this.add
           .image(OB_X + 12, GROUND_Y + 4, 'agility_tunnel')
@@ -722,29 +795,7 @@ export class AgilityScene extends Phaser.Scene {
           .setDisplaySize(134, 82)
           .setDepth(25)
       );
-      // 動態往右滑動提示箭頭
-      const arrow = add(
-        this.add
-          .text(OB_X + 10, GROUND_Y - 104, '👉  👉  👉', {
-            fontSize: '18px',
-            fontStyle: 'bold',
-            color: '#ffe680',
-            stroke: '#1b1d2e',
-            strokeThickness: 4
-          })
-          .setOrigin(0.5)
-          .setDepth(30)
-      );
-      this.tweens.add({
-        targets: arrow,
-        x: OB_X + 26,
-        duration: 550,
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.easeInOut'
-      });
     } else if (kind === 'seesaw') {
-      // 像素風木製 A 字支點底座 + 可旋轉藍黃接觸區木板
       add(
         this.add
           .image(OB_X, GROUND_Y + 2, 'agility_seesaw_base')
@@ -758,80 +809,15 @@ export class AgilityScene extends Phaser.Scene {
         .setDisplaySize(SEESAW_PLANK_W, 28);
       this.plank = add(this.add.container(OB_X, GROUND_Y - 34, [boardSprite]).setDepth(19));
 
-      // 即時平衡提示文字
-      this.seesawStatusText = add(
-        this.add
-          .text(OB_X, 204, '✨ 平衡中！保持在綠區', {
-            fontFamily: 'system-ui, sans-serif',
-            fontSize: '12px',
-            fontStyle: 'bold',
-            color: '#7bed9f',
-            stroke: '#1b1d2e',
-            strokeThickness: 3
-          })
-          .setOrigin(0.5)
-          .setDepth(32)
-      );
-
-      // 平衡計：中間寬鬆綠色區 + 指標 + 黃色進度條
+      // 平衡計：中間綠色區 + 指標 + 黃色進度條
       add(this.add.rectangle(OB_X, 224, 168, 16, 0x1b1d2e, 0.88).setStrokeStyle(1.5, 0x5c688a).setDepth(30));
       add(this.add.rectangle(OB_X, 224, 160 * SEESAW_ZONE, 11, 0x2e7d4f).setDepth(31));
       this.meterMarker = add(this.add.rectangle(OB_X, 224, 7, 20, 0x7bed9f).setDepth(32));
       add(this.add.rectangle(OB_X - 80, 240, 160, 7, 0x1b1d2e, 0.88).setOrigin(0, 0.5).setDepth(30));
       this.progressFill = add(this.add.rectangle(OB_X - 80, 240, 0, 7, 0xffe680).setOrigin(0, 0.5).setDepth(31));
 
-      // iOS 傾斜權限按鈕 或 感應狀態徽章
-      if (this.tiltPermissionState === 'needed') {
-        const permBtn = add(
-          this.add
-            .text(OB_X, 180, '📱 點此開啟手機左右傾斜感應', {
-              fontFamily: 'system-ui, sans-serif',
-              fontSize: '11px',
-              fontStyle: 'bold',
-              color: '#fff7cc',
-              backgroundColor: '#2e7d4f',
-              padding: { x: 10, y: 4 }
-            })
-            .setOrigin(0.5)
-            .setDepth(35)
-            .setInteractive({ useHandCursor: true })
-        );
-        permBtn.on('pointerdown', () => {
-          void this.requestTiltPermission().then(() => {
-            if (this.tiltPermissionState === 'granted' && permBtn.active) {
-              permBtn.setText('📱 手機傾斜感應已開啟');
-            }
-          });
-        });
-      } else {
-        this.seesawTiltBadge = add(
-          this.add
-            .text(OB_X, 180, this.tiltDetected ? '📱 手機傾斜感應中' : '💡 可左右傾斜手機或按下方左右鍵', {
-              fontFamily: 'system-ui, sans-serif',
-              fontSize: '11px',
-              color: this.tiltDetected ? '#7bed9f' : '#e6eefc',
-              stroke: '#1b1d2e',
-              strokeThickness: 3
-            })
-            .setOrigin(0.5)
-            .setDepth(32)
-        );
-      }
-
-      // 畫面下方觸控左右平衡按鈕（視覺明確，手機與電腦皆好按）
-      const leftBg = this.add.rectangle(0, 0, 136, 38, 0x24304a, 0.92).setStrokeStyle(2, 0x8fa3c7);
-      const leftTxt = this.add
-        .text(0, 0, '◀ 按住往左', { fontFamily: 'system-ui, sans-serif', fontSize: '14px', fontStyle: 'bold', color: '#ffffff' })
-        .setOrigin(0.5);
-      this.seesawLeftBtn = add(this.add.container(94, 404, [leftBg, leftTxt]).setDepth(35));
-
-      const rightBg = this.add.rectangle(0, 0, 136, 38, 0x24304a, 0.92).setStrokeStyle(2, 0x8fa3c7);
-      const rightTxt = this.add
-        .text(0, 0, '按住往右 ▶', { fontFamily: 'system-ui, sans-serif', fontSize: '14px', fontStyle: 'bold', color: '#ffffff' })
-        .setOrigin(0.5);
-      this.seesawRightBtn = add(this.add.container(GAME_WIDTH - 94, 404, [rightBg, rightTxt]).setDepth(35));
+      this.mountSeesawButtons();
     } else if (kind === 'hoop') {
-      // 像素風紅白跳彩圈
       add(
         this.add
           .image(OB_X + 26, GROUND_Y + 6, 'agility_hoop')
@@ -839,12 +825,10 @@ export class AgilityScene extends Phaser.Scene {
           .setDisplaySize(90, 110)
           .setDepth(16)
       );
-      // 時機條
       add(this.add.rectangle(OB_X, 224, HOOP_BAR_W, 16, 0x1b1d2e, 0.88).setStrokeStyle(1.5, 0x5c688a).setDepth(30));
       add(this.add.rectangle(OB_X, 224, HOOP_BAR_W * HOOP_ZONE, 11, 0x2e7d4f).setDepth(31));
       this.hoopCursor = add(this.add.rectangle(OB_X, 224, 6, 22, 0xffe680).setDepth(32));
     } else if (kind === 'hurdle') {
-      // 兩道像素風紅白跨欄 + 地面發光起跳區
       this.hurdleZones = [];
       for (const hx of HURDLE_XS) {
         const zone = add(
@@ -869,14 +853,8 @@ export class AgilityScene extends Phaser.Scene {
             .setDepth(22)
         );
       }
-      // 底部起跳提示按鈕（點擊畫面任意處皆可跳）
-      const jumpBg = this.add.rectangle(0, 0, 190, 38, 0xd96b27, 0.94).setStrokeStyle(2, 0xffe680);
-      const jumpTxt = this.add
-        .text(0, 0, '🐾 點擊起跳！', { fontFamily: 'system-ui, sans-serif', fontSize: '15px', fontStyle: 'bold', color: '#fff7cc' })
-        .setOrigin(0.5);
-      add(this.add.container(OB_X, 404, [jumpBg, jumpTxt]).setDepth(35));
+      this.mountHurdleButton();
     } else {
-      // 4 根像素風藍黃繞桿（前後交錯層次）
       WEAVE_POLE_XS.forEach((px, idx) => {
         add(
           this.add
@@ -886,47 +864,87 @@ export class AgilityScene extends Phaser.Scene {
             .setDepth(idx % 2 === 0 ? 19 : 23)
         );
       });
-
-      // 進度條
       add(this.add.rectangle(OB_X - 80, 224, 160, 7, 0x1b1d2e, 0.88).setOrigin(0, 0.5).setDepth(30));
       this.weaveProgressFill = add(this.add.rectangle(OB_X - 80, 224, 0, 7, 0x7bed9f).setOrigin(0, 0.5).setDepth(31));
 
-      // 左右交替點擊按鈕
-      const leftBg = add(
-        this.add
-          .rectangle(94, 404, 136, 42, 0x2e7d4f, 0.95)
-          .setStrokeStyle(2.5, 0xffe680)
-          .setDepth(35)
-          .setInteractive({ useHandCursor: true })
-      );
-      const leftLabel = add(
-        this.add
-          .text(94, 404, '◀ 左', { fontFamily: 'system-ui, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#fff7cc' })
-          .setOrigin(0.5)
-          .setDepth(36)
-      );
-      leftBg.on('pointerdown', () => this.tryWeave('left'));
-
-      const rightBg = add(
-        this.add
-          .rectangle(GAME_WIDTH - 94, 404, 136, 42, 0x1e2538, 0.95)
-          .setStrokeStyle(2.5, 0x4b5775)
-          .setDepth(35)
-          .setInteractive({ useHandCursor: true })
-      );
-      const rightLabel = add(
-        this.add
-          .text(GAME_WIDTH - 94, 404, '右 ▶', { fontFamily: 'system-ui, sans-serif', fontSize: '16px', fontStyle: 'bold', color: '#8a95b2' })
-          .setOrigin(0.5)
-          .setDepth(36)
-      );
-      rightBg.on('pointerdown', () => this.tryWeave('right'));
-
-      this.weaveLeftBg = leftBg;
-      this.weaveRightBg = rightBg;
-      this.weaveLeftLabel = leftLabel;
-      this.weaveRightLabel = rightLabel;
+      this.mountWeaveButtons();
     }
+  }
+
+  private mountSeesawButtons(): void {
+    if (!this.controlsEl) return;
+    const makeHoldBtn = (label: string, dir: -1 | 1): HTMLButtonElement => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'agility-btn';
+      btn.textContent = label;
+      const press = (e: Event) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.seesawTouchDir = dir;
+        this.updateSeesawButtonHighlight();
+      };
+      const release = (e: Event) => {
+        e.preventDefault();
+        if (this.seesawTouchDir === dir) {
+          this.seesawTouchDir = 0;
+          this.updateSeesawButtonHighlight();
+        }
+      };
+      btn.addEventListener('pointerdown', press);
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('pointerleave', release);
+      return btn;
+    };
+
+    this.leftCtrlBtn = makeHoldBtn('◀ 按住往左', -1);
+    this.rightCtrlBtn = makeHoldBtn('按住往右 ▶', 1);
+    this.controlsEl.append(this.leftCtrlBtn, this.rightCtrlBtn);
+    this.controlsEl.classList.remove('is-hidden');
+  }
+
+  private mountHurdleButton(): void {
+    if (!this.controlsEl) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'agility-btn is-jump';
+    btn.textContent = '🐾 點擊起跳！';
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.tryHurdleJump();
+    });
+    this.controlsEl.append(btn);
+    this.controlsEl.classList.remove('is-hidden');
+  }
+
+  private mountWeaveButtons(): void {
+    if (!this.controlsEl) return;
+    const leftBtn = document.createElement('button');
+    leftBtn.type = 'button';
+    leftBtn.className = 'agility-btn is-highlight';
+    leftBtn.textContent = '◀ 左';
+    leftBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.tryWeave('left');
+    });
+
+    const rightBtn = document.createElement('button');
+    rightBtn.type = 'button';
+    rightBtn.className = 'agility-btn is-dim';
+    rightBtn.textContent = '右 ▶';
+    rightBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.tryWeave('right');
+    });
+
+    this.leftCtrlBtn = leftBtn;
+    this.rightCtrlBtn = rightBtn;
+    this.controlsEl.append(leftBtn, rightBtn);
+    this.controlsEl.classList.remove('is-hidden');
   }
 
   private destroyStation(): void {
@@ -935,44 +953,13 @@ export class AgilityScene extends Phaser.Scene {
     this.plank = undefined;
     this.meterMarker = undefined;
     this.progressFill = undefined;
-    this.seesawStatusText = undefined;
-    this.seesawTiltBadge = undefined;
-    this.seesawLeftBtn = undefined;
-    this.seesawRightBtn = undefined;
     this.hoopCursor = undefined;
     this.hurdleZones = [];
-    this.weaveLeftBg = undefined;
-    this.weaveRightBg = undefined;
-    this.weaveLeftLabel = undefined;
-    this.weaveRightLabel = undefined;
     this.weaveProgressFill = undefined;
-  }
-
-  private createBanner(): void {
-    this.bannerBg = this.add.graphics().setDepth(29);
-    this.bannerBg.fillStyle(0x141928, 0.78);
-    this.bannerBg.fillRoundedRect(18, 132, GAME_WIDTH - 36, 30, 12);
-    this.bannerBg.lineStyle(1.5, 0xffe680, 0.65);
-    this.bannerBg.strokeRoundedRect(18, 132, GAME_WIDTH - 36, 30, 12);
-
-    this.bannerText = this.add
-      .text(OB_X, 147, '', {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '12px',
-        fontStyle: 'bold',
-        color: '#fff7cc'
-      })
-      .setOrigin(0.5)
-      .setDepth(30);
-  }
-
-  private setBanner(text: string): void {
-    this.bannerText?.setText(text);
   }
 
   private drawCourseDecor(): void {
     const g = this.add.graphics().setDepth(1);
-    // 賽道白線與遠方圍欄
     g.fillStyle(0xffffff, 0.78);
     g.fillRect(-240, GROUND_Y + 4, GAME_WIDTH + 480, 3);
     g.fillStyle(0xfdf6e3, 1);
@@ -1014,6 +1001,7 @@ export class AgilityScene extends Phaser.Scene {
     this.isGameOver = true;
     this.finishedMs = this.time.now;
     this.hudTimer?.remove();
+    this.clearControls();
     this.emitHud();
     const score = this.calcScore();
     this.setBanner(`🏆 全部 5 關完賽！總成績 ${(this.elapsedMs() / 1000).toFixed(1)} 秒`);
