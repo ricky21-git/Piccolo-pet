@@ -23,6 +23,12 @@ import type {
 import { StorageService } from './StorageService';
 import { getOutfitConfig, isOutfitId, OUTFIT_CONFIGS, type OutfitId } from '../data/outfits';
 import {
+  getRoomThemeConfig,
+  isRoomThemeId,
+  type RoomThemeConfig,
+  type RoomThemeId
+} from '../data/rooms';
+import {
   BUBBLE_DAILY_LIMIT,
   getMiniGameConfig,
   isMiniGameId,
@@ -164,6 +170,8 @@ export class PetManager {
       wokeUpAt: 0,
       currentBed: 'cardboard',
       unlockedBeds: ['cardboard'],
+      currentRoom: 'living',
+      unlockedRooms: ['living'],
       skills: {
         sit: 0,
         spin: 0,
@@ -294,6 +302,15 @@ export class PetManager {
           typeof rawSkills?.shake === 'number' ? Math.max(0, Math.min(100, rawSkills.shake)) : 0
       };
 
+      const rawRooms = Array.isArray(raw.unlockedRooms)
+        ? raw.unlockedRooms.filter((r): r is RoomThemeId => isRoomThemeId(r))
+        : [];
+      const safeUnlockedRooms: RoomThemeId[] = Array.from(new Set<RoomThemeId>(['living', ...rawRooms]));
+      const safeCurrentRoom: RoomThemeId =
+        isRoomThemeId(raw.currentRoom) && safeUnlockedRooms.includes(raw.currentRoom)
+          ? raw.currentRoom
+          : 'living';
+
       this.state = {
         ...this.createDefaultState(),
         ...saved,
@@ -313,6 +330,8 @@ export class PetManager {
         wokeUpAt: typeof raw.wokeUpAt === 'number' ? raw.wokeUpAt : 0,
         currentBed: safeCurrentBed,
         unlockedBeds: rawUnlockedBeds,
+        currentRoom: safeCurrentRoom,
+        unlockedRooms: safeUnlockedRooms,
         skills: safeSkills,
         isLonely: Boolean(raw.isLonely),
         hasNightBadge: Boolean(raw.hasNightBadge),
@@ -455,7 +474,9 @@ export class PetManager {
     const poops = this.state.poopCount;
     const bed = this.state.currentBed;
 
-    const hungerScale = this.state.unlockedItems.autoFeeder ? 0.5 : 1;
+    const hungerScale =
+      (this.state.unlockedItems.autoFeeder ? 0.5 : 1) *
+      (this.state.currentRoom === 'bakery' ? 0.8 : 1);
     if (this.state.isSleeping) {
       this.state.hunger = this.clampWithFloor(this.state.hunger - 1.5 * hungerScale, 15);
       // 依小窩款式決定睡眠恢復倍率（1x / 1.25x / 1.5x / 2x）
@@ -474,14 +495,20 @@ export class PetManager {
       }
     } else {
       this.state.hunger = this.clampWithFloor(this.state.hunger - 3 * hungerScale, 15);
-      const happyDrop = bed === 'woodhouse' || bed === 'castle' ? 1.5 : 2.5;
+      let happyDrop = bed === 'woodhouse' || bed === 'castle' ? 1.5 : 2.5;
+      if (this.state.currentRoom === 'tatami') {
+        happyDrop *= 0.8;
+      }
       this.state.happiness = this.clampWithFloor(this.state.happiness - happyDrop, 15);
     }
 
-    // 基礎清潔度下降 + 大便加速扣分（香氛泡泡浴球 2 小時內減半，保底 15）
+    // 基礎清潔度下降 + 大便加速扣分（香氛泡泡浴球減半、海景度假房減緩 20%，保底 15）
     let hygieneDrop = 1 + poops * 3.5;
     if (atTime <= this.state.cleanBuffUntil) {
       hygieneDrop *= 0.5;
+    }
+    if (this.state.currentRoom === 'beach') {
+      hygieneDrop *= 0.8;
     }
     this.state.hygiene = this.clampWithFloor(this.state.hygiene - hygieneDrop, 15);
 
@@ -611,7 +638,9 @@ export class PetManager {
   applyOutdoorResult(summary: OutdoorSummary): void {
     this.ensureDailyTasksCurrent();
     this.state.dailyTasks.walkCount += 1;
-    const coinBonusMult = this.state.unlockedItems.luckyCollar ? 1.2 : 1;
+    const coinBonusMult =
+      (this.state.unlockedItems.luckyCollar ? 1.2 : 1) *
+      (this.state.currentRoom === 'camp' ? 1.15 : 1);
     const outdoorCoins = Math.round(summary.coins * coinBonusMult);
     this.state.coins = Math.max(0, this.state.coins + outdoorCoins);
     if (summary.dentalBones > 0) {
@@ -654,7 +683,9 @@ export class PetManager {
   applyRunResult(summary: RunSummary): RunResult {
     this.ensureDailyTasksCurrent();
     this.state.dailyTasks.walkCount += 1;
-    const coinBonusMult = this.state.unlockedItems.luckyCollar ? 1.2 : 1;
+    const coinBonusMult =
+      (this.state.unlockedItems.luckyCollar ? 1.2 : 1) *
+      (this.state.currentRoom === 'camp' ? 1.15 : 1);
     const outdoorCoins = Math.round(summary.coins * coinBonusMult);
     this.state.coins = Math.max(0, this.state.coins + outdoorCoins);
     this.state.happiness = this.clamp(this.state.happiness + summary.happinessDelta);
@@ -783,6 +814,7 @@ export class PetManager {
       inventory: { ...this.state.inventory },
       unlockedItems: { ...this.state.unlockedItems },
       unlockedBeds: [...this.state.unlockedBeds],
+      unlockedRooms: [...this.state.unlockedRooms],
       skills: { ...this.state.skills },
       dailyTasks: { ...this.state.dailyTasks },
       poops: this.state.poops.map((p) => ({ ...p })),
@@ -970,9 +1002,10 @@ export class PetManager {
     }
 
     const before = this.state.skills[skillId];
+    const skillGain = this.state.currentRoom === 'loft' ? 17 : 15;
     this.state.hunger = this.clamp(this.state.hunger - 5);
     this.state.happiness = this.clamp(this.state.happiness + 5);
-    this.state.skills[skillId] = Math.min(100, before + 15);
+    this.state.skills[skillId] = Math.min(100, before + skillGain);
     void this.save();
     this.notify();
 
@@ -1077,6 +1110,55 @@ export class PetManager {
       bonusCoins: 0,
       message: '🐾 狗狗開心地甩了甩毛～蓬鬆又可愛！'
     };
+  }
+
+  /** 購買新房間或免費切換已解鎖房間 */
+  buyOrEquipRoom(roomId: RoomThemeId): ActionResult & { isNewPurchase?: boolean; room?: RoomThemeConfig } {
+    const room = getRoomThemeConfig(roomId);
+    if (this.state.unlockedRooms.includes(roomId)) {
+      if (this.state.currentRoom === roomId) {
+        return { success: false, message: `目前已經在「${room.name}」裡囉！` };
+      }
+      this.state.currentRoom = roomId;
+      void this.save();
+      this.notify();
+      return {
+        success: true,
+        isNewPurchase: false,
+        room,
+        message: `${room.emoji} 已切換至「${room.name}」（${room.bonusText}）`
+      };
+    }
+
+    if (this.state.coins < room.price) {
+      return {
+        success: false,
+        lockedShake: true,
+        message: `金幣不足！解鎖「${room.name}」需要 ${room.price} 🪙`
+      };
+    }
+
+    this.state.coins -= room.price;
+    this.state.unlockedRooms = [...this.state.unlockedRooms, roomId];
+    this.state.currentRoom = roomId;
+    void this.save();
+    this.notify();
+    return {
+      success: true,
+      isNewPurchase: true,
+      room,
+      message: `🎉 成功入住「${room.emoji} ${room.name}」！${room.bonusText}`
+    };
+  }
+
+  /** 依序切換到下一間已解鎖房間（供主畫面快捷按鈕使用） */
+  cycleNextRoom(): ActionResult & { room?: RoomThemeConfig } {
+    if (this.state.unlockedRooms.length <= 1) {
+      return { success: false, message: '先到商店解鎖其他房間吧！' };
+    }
+    const idx = this.state.unlockedRooms.indexOf(this.state.currentRoom);
+    const nextId = this.state.unlockedRooms[(idx + 1) % this.state.unlockedRooms.length];
+    return this.buyOrEquipRoom(nextId);
   }
 
   /** 購買或切換小窩款式 */
@@ -1209,7 +1291,7 @@ export class PetManager {
       return { success: false, message: '已經吃得飽嘟嘟囉！' };
     }
     const mealSync = this.isMealSyncTime();
-    const mult = mealSync ? 1.2 : 1;
+    const mult = (mealSync ? 1.2 : 1) * (this.state.currentRoom === 'cafe' ? 1.15 : 1);
     const hungerGain = Math.round(28 * mult);
     const happyGain = Math.round(6 * mult);
 
@@ -1363,10 +1445,15 @@ export class PetManager {
       };
     }
 
-    this.state.happiness = this.clamp(this.state.happiness + 24);
+    const playGain = this.state.currentRoom === 'sunroom' ? 28 : 24;
+    this.state.happiness = this.clamp(this.state.happiness + playGain);
     void this.save();
     this.notify();
-    return { success: true, message: '接網球超開心！心情值 +24' };
+    return {
+      success: true,
+      floatingTexts: [{ text: `+${playGain} 心情`, tone: 'good' }],
+      message: `接網球超開心！心情值 +${playGain}`
+    };
   }
 
   /** 💉 治療 */
@@ -1422,7 +1509,8 @@ export class PetManager {
     this.ensureDailyTasksCurrent();
     this.state.dailyTasks.petCount += 1;
     const baseGain = 5 + (this.hasSqueakyToy() ? 2 : 0);
-    const gain = isSeekingAttention ? baseGain * 2 : baseGain;
+    const sunroomMult = this.state.currentRoom === 'sunroom' ? 1.15 : 1;
+    const gain = Math.round((isSeekingAttention ? baseGain * 2 : baseGain) * sunroomMult);
     this.state.happiness = this.clamp(this.state.happiness + gain);
     void this.save();
     this.notify();
@@ -1509,9 +1597,10 @@ export class PetManager {
     const config = getMiniGameConfig(gameId);
     const safeScore = Math.max(0, Math.floor(score));
     const baseCoins = Math.floor(safeScore / config.coinDivisor);
-    const earnedCoins = this.state.unlockedItems.luckyCollar
-      ? Math.round(baseCoins * 1.2)
-      : baseCoins;
+    const coinMult =
+      (this.state.unlockedItems.luckyCollar ? 1.2 : 1) *
+      (this.state.currentRoom === 'space' ? 1.15 : 1);
+    const earnedCoins = Math.round(baseCoins * coinMult);
 
     this.state.coins = Math.max(0, this.state.coins + earnedCoins);
     this.state.happiness = this.clamp(this.state.happiness + config.happinessDelta);
@@ -1719,7 +1808,7 @@ export class PetManager {
 
     let res: ActionResult;
     const mealSync = this.isMealSyncTime();
-    const foodMult = mealSync ? 1.2 : 1;
+    const foodMult = (mealSync ? 1.2 : 1) * (this.state.currentRoom === 'cafe' ? 1.15 : 1);
 
     switch (itemId) {
       case 'dogBiscuit': {

@@ -29,6 +29,7 @@ import {
   getRunBuddyTrait,
   RUN_PERK_INFO
 } from '../data/runBuddies';
+import { getRoomThemeConfig, ROOM_THEMES, type RoomThemeId } from '../data/rooms';
 import {
   getOutfitAssetUrl,
   getOutfitConfig,
@@ -262,6 +263,9 @@ export class UIController {
   private wardrobeShopBtn = document.getElementById('btn-wardrobe-shop')!;
   private wardrobeShopDescEl = document.getElementById('wardrobe-shop-desc')!;
   private outfitShopPanelEl = document.getElementById('tab-panel-outfit')!;
+  private roomShopPanelEl = document.getElementById('tab-panel-room')!;
+  private roomSwitchBtn = document.getElementById('btn-room-switch')!;
+  private isInSubScene = false;
 
   constructor(petManager: PetManager, soundManager: SoundManager, game: Phaser.Game) {
     this.petManager = petManager;
@@ -316,6 +320,8 @@ export class UIController {
     this.game.events.on('request-outdoor', startOutdoor);
 
     this.game.events.on('outdoor-state', (inOutdoor: boolean) => {
+      this.isInSubScene = inOutdoor;
+      this.updateRoomSwitchButton(this.petManager.getState());
       this.controlsDock.classList.toggle('hidden', inOutdoor);
       this.outdoorHudEl.classList.toggle('hidden', !inOutdoor);
       // 底部按鈕列顯示／隱藏會改變舞台大小，需通知 Phaser 重新計算畫布尺寸
@@ -738,6 +744,8 @@ export class UIController {
     this.game.events.on(
       'run-state',
       (inRun: boolean, info?: { buddyName: string; buddyId: string }) => {
+        this.isInSubScene = inRun;
+        this.updateRoomSwitchButton(this.petManager.getState());
         this.controlsDock.classList.toggle('hidden', inRun);
         this.runHudEl.classList.toggle('hidden', !inRun);
         this.refreshGameScale();
@@ -1090,6 +1098,8 @@ export class UIController {
     this.bindMiniGamePad();
 
     this.game.events.on('minigame-state', (inMiniGame: boolean, gameId: MiniGameId = 'catch') => {
+      this.isInSubScene = inMiniGame;
+      this.updateRoomSwitchButton(this.petManager.getState());
       this.controlsDock.classList.toggle('hidden', inMiniGame);
       this.miniGameHud.classList.toggle('hidden', !inMiniGame);
       // 底部按鈕列顯示／隱藏會改變舞台大小，需通知 Phaser 重新計算畫布尺寸
@@ -1291,6 +1301,39 @@ export class UIController {
         }
       });
     });
+
+    // 房間分頁：事件委派處理購買與切換
+    this.roomShopPanelEl.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-room-select]');
+      if (!btn) return;
+      const roomId = btn.dataset.roomSelect as RoomThemeId;
+      const result = this.petManager.buyOrEquipRoom(roomId);
+      this.showToast(result.message);
+      if (result.success) {
+        if (result.isNewPurchase) {
+          this.soundManager.playClean();
+          this.soundManager.playHappyBark();
+          this.closeShop();
+        } else {
+          this.soundManager.playClick();
+          this.closeShop();
+        }
+      } else {
+        this.soundManager.playAlert();
+      }
+    });
+
+    // 主畫面右上角快捷換房間按鈕
+    this.roomSwitchBtn.addEventListener('click', () => {
+      const result = this.petManager.cycleNextRoom();
+      if (result.success) {
+        this.soundManager.playClick();
+        this.showToast(result.message);
+      } else {
+        this.soundManager.playAlert();
+        this.showToast(result.message);
+      }
+    });
   }
 
   private switchShopTab(category: ShopCategory): void {
@@ -1314,7 +1357,49 @@ export class UIController {
 
   private openShop(): void {
     this.renderOutfitShop();
+    this.renderRoomShop();
     this.shopModal.classList.remove('hidden');
+  }
+
+  private renderRoomShop(): void {
+    const state = this.petManager.getState();
+    const unlocked = new Set(state.unlockedRooms);
+    this.roomShopPanelEl.innerHTML = ROOM_THEMES.map((r) => {
+      const owned = unlocked.has(r.id);
+      const active = state.currentRoom === r.id;
+      let button: string;
+      if (active) {
+        button = `<button class="shop-buy-btn is-owned" type="button" disabled>使用中 ✓</button>`;
+      } else if (owned) {
+        button = `<button class="shop-buy-btn is-equip" data-room-select="${r.id}" type="button">切換</button>`;
+      } else {
+        const afford = state.coins >= r.price;
+        button = `<button class="shop-buy-btn ${afford ? '' : 'is-disabled'}" data-room-select="${r.id}" type="button">🪙 ${r.price}</button>`;
+      }
+      const thumb = r.assetPath
+        ? `<img class="room-thumb" src="${r.assetPath}" alt="${r.name}" />`
+        : r.emoji;
+      return `
+        <div class="shop-item">
+          <div class="shop-item-icon" aria-hidden="true">${thumb}</div>
+          <div class="shop-item-info">
+            <div class="shop-item-name">${r.emoji} ${r.name}</div>
+            <div class="shop-item-desc">${r.desc}</div>
+            <div class="outfit-price-tag">✨ ${r.bonusText}${owned && !active ? '・已擁有' : ''}</div>
+          </div>
+          ${button}
+        </div>
+      `;
+    }).join('');
+  }
+
+  private updateRoomSwitchButton(state: PetState): void {
+    const show = !this.isInSubScene && state.unlockedRooms.length > 1;
+    this.roomSwitchBtn.classList.toggle('hidden', !show);
+    if (show) {
+      const cfg = getRoomThemeConfig(state.currentRoom);
+      this.roomSwitchBtn.textContent = `🚪 ${cfg.emoji} ${cfg.name}`;
+    }
   }
 
   private closeShop(): void {
@@ -1428,6 +1513,7 @@ export class UIController {
     }
 
     this.updateShopUI(state);
+    this.updateRoomSwitchButton(state);
     this.updateTrainingUI(state);
     this.updateDailyTasksUI(state);
   }

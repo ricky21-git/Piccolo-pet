@@ -7,6 +7,7 @@ import {
 } from '../../data/encounters';
 import { registerTransparentSpriteSheet } from '../../utils/SpriteProcessor';
 import { finalizeOutfitSheets, preloadOutfitSheets } from '../../managers/OutfitManager';
+import { ROOM_THEMES } from '../../data/rooms';
 
 /**
  * 預載場景：
@@ -65,6 +66,13 @@ export class PreloadScene extends Phaser.Scene {
     for (const key of agilityKeys) {
       this.load.image(`agility_${key}`, `assets/agility/${key}.png`);
     }
+
+    // 載入 16-bit 像素風格房間背景圖
+    for (const room of ROOM_THEMES) {
+      if (room.textureKey && room.assetPath) {
+        this.load.image(room.textureKey, room.assetPath);
+      }
+    }
   }
 
   create(): void {
@@ -119,11 +127,16 @@ export class PreloadScene extends Phaser.Scene {
     // 3.6 服裝圖集同樣使用 NEAREST 濾鏡
     finalizeOutfitSheets(this);
 
-    // 3.7 障礙賽素材套用 NEAREST 濾鏡維持 16-bit 銳利像素邊緣
+    // 3.7 障礙賽與房間背景素材套用 NEAREST 濾鏡維持 16-bit 銳利像素邊緣
     for (const key of ['tunnel', 'seesaw_base', 'seesaw_plank', 'hoop', 'hurdle', 'weave_pole']) {
       const texKey = `agility_${key}`;
       if (this.textures.exists(texKey)) {
         this.textures.get(texKey).setFilter(Phaser.Textures.FilterMode.NEAREST);
+      }
+    }
+    for (const room of ROOM_THEMES) {
+      if (room.textureKey && this.textures.exists(room.textureKey)) {
+        this.textures.get(room.textureKey).setFilter(Phaser.Textures.FilterMode.NEAREST);
       }
     }
 

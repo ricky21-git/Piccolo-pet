@@ -140,6 +140,11 @@
         <div id="floating-text-layer" class="floating-text-layer" aria-hidden="true"></div>
         <div id="toast-bubble" class="toast-bubble hidden" role="status" aria-live="polite"></div>
 
+        <!-- 快捷換房間按鈕（解鎖第 2 間以上時自動顯示） -->
+        <button id="btn-room-switch" class="room-switch-btn hidden" type="button" aria-label="切換房間">
+          🚪 溫馨客廳
+        </button>
+
         <!-- 狗狗撒嬌氣泡（原生高解析度 DOM） -->
         <div id="attention-bubble" class="attention-bubble hidden" aria-hidden="true">
           汪！💖
@@ -451,6 +456,9 @@
             <button class="shop-tab" data-tab="bed" type="button" role="tab">
               🏠 小窩
             </button>
+            <button class="shop-tab" data-tab="room" type="button" role="tab">
+              🖼️ 房間
+            </button>
             <button class="shop-tab" data-tab="outfit" type="button" role="tab">
               👕 服裝
             </button>
@@ -734,6 +742,9 @@
           </div>
 
           <!-- 分頁 4：🏠 小窩升級 -->
+          <!-- 房間分頁（由 UIController.renderRoomShop 動態渲染） -->
+          <div id="tab-panel-room" class="shop-list hidden" data-panel="room"></div>
+
           <!-- 服裝分頁（由 UIController.renderOutfitShop 動態渲染） -->
           <div id="tab-panel-outfit" class="shop-list hidden" data-panel="outfit"></div>
 

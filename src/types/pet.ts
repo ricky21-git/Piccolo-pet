@@ -1,5 +1,6 @@
 import type { MiniGameId } from '../data/miniGames';
 import type { OutfitId } from '../data/outfits';
+import type { RoomThemeId } from '../data/rooms';
 
 /** 寵物地板上的大便座標資訊（以房間地板比例 0~1 記錄，方便跨解析度還原） */
 export interface PoopPosition {
@@ -93,7 +94,7 @@ export interface DailyTasksState {
 export type DailyTaskKey = 'feed' | 'pet' | 'walk' | 'all';
 
 /** 商店分類頁籤 */
-export type ShopCategory = 'food' | 'care' | 'legendary' | 'bed' | 'outfit';
+export type ShopCategory = 'food' | 'care' | 'legendary' | 'bed' | 'room' | 'outfit';
 
 /** 全部商店商品 ID */
 export type ShopItemId =
@@ -192,6 +193,10 @@ export interface PetState {
   currentBed: BedType;
   /** 已購買解鎖的小窩款式清單 */
   unlockedBeds: BedType[];
+  /** 目前所在的房間主題 */
+  currentRoom: RoomThemeId;
+  /** 已解鎖的房間主題清單（必含 'living'） */
+  unlockedRooms: RoomThemeId[];
   /** 3 項才藝熟練度 (0 ~ 100) */
   skills: PetSkills;
   /** 是否因離線超過 6 小時進入孤單焦慮狀態 */

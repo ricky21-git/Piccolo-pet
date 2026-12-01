@@ -136,8 +136,9 @@ export class RoomScene extends Phaser.Scene {
 
     this.resetTransientStates();
 
-    // 1. 初始化同步現實時間的日夜光影系統（白天 / 黃昏 / 夜晚 + 關燈遮罩）
-    this.dayNightSystem = new DayNightSystem(this);
+    // 1. 初始化同步現實時間的多房間日夜光影系統（白天 / 黃昏 / 夜晚 + 關燈遮罩）
+    const initRoom = this.petManager ? this.petManager.getState().currentRoom : 'living';
+    this.dayNightSystem = new DayNightSystem(this, initRoom);
 
     // 1.5 繪製左側地板角落溫馨寵物小窩（依目前存檔款式繪製）
     const initBed = this.petManager ? this.petManager.getState().currentBed : 'cardboard';
@@ -1279,6 +1280,19 @@ export class RoomScene extends Phaser.Scene {
     // 依目前裝備款式即時重繪房間小窩
     if (state.currentBed !== this.renderedBedType) {
       this.drawPetBed(state.currentBed);
+    }
+
+    if (state.currentRoom !== this.dayNightSystem.getCurrentTheme()) {
+      this.dayNightSystem.setRoomTheme(state.currentRoom, true);
+      if (mood === 'normal' && !this.isPlayingAction) {
+        this.tweens.add({
+          targets: this.petSprite,
+          y: this.petSprite.y - 18,
+          duration: 150,
+          yoyo: true,
+          ease: 'Quad.easeOut'
+        });
+      }
     }
 
     // 睡眠時若正在走往小窩途中，等抵達小窩再熄燈；其餘立即同步
