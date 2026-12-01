@@ -266,6 +266,9 @@ export class UIController {
   private roomShopPanelEl = document.getElementById('tab-panel-room')!;
   private roomSwitchBtn = document.getElementById('btn-room-switch')!;
   private isInSubScene = false;
+  private roomPreviewBar?: HTMLDivElement;
+  private previewRoomIndex = 0;
+  private previewPeriod: 'day' | 'dusk' | 'night' = 'day';
 
   constructor(petManager: PetManager, soundManager: SoundManager, game: Phaser.Game) {
     this.petManager = petManager;
@@ -1302,14 +1305,25 @@ export class UIController {
       });
     });
 
-    // 房間分頁：事件委派處理購買與切換
+    // 房間分頁：事件委派處理預覽、購買與切換
     this.roomShopPanelEl.addEventListener('click', (e) => {
+      const previewBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-room-preview]');
+      if (previewBtn) {
+        this.soundManager.playClick();
+        const targetId = previewBtn.dataset.roomPreview as RoomThemeId;
+        const idx = ROOM_THEMES.findIndex((r) => r.id === targetId);
+        this.closeShop();
+        this.openRoomPreview(idx >= 0 ? idx : 0);
+        return;
+      }
+
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-room-select]');
       if (!btn) return;
       const roomId = btn.dataset.roomSelect as RoomThemeId;
       const result = this.petManager.buyOrEquipRoom(roomId);
       this.showToast(result.message);
       if (result.success) {
+        this.closeRoomPreview(false);
         if (result.isNewPurchase) {
           this.soundManager.playClean();
           this.soundManager.playHappyBark();
@@ -1364,7 +1378,12 @@ export class UIController {
   private renderRoomShop(): void {
     const state = this.petManager.getState();
     const unlocked = new Set(state.unlockedRooms);
-    this.roomShopPanelEl.innerHTML = ROOM_THEMES.map((r) => {
+    const previewBanner = `
+      <button class="room-preview-all-btn" data-room-preview="${state.currentRoom}" type="button">
+        👁️ 免費試看全部 ${ROOM_THEMES.length} 間房間（含白天／黃昏／夜晚切換）
+      </button>
+    `;
+    const cards = ROOM_THEMES.map((r) => {
       const owned = unlocked.has(r.id);
       const active = state.currentRoom === r.id;
       let button: string;
@@ -1387,10 +1406,83 @@ export class UIController {
             <div class="shop-item-desc">${r.desc}</div>
             <div class="outfit-price-tag">✨ ${r.bonusText}${owned && !active ? '・已擁有' : ''}</div>
           </div>
-          ${button}
+          <div class="room-card-actions">
+            ${button}
+            <button class="room-mini-preview-btn" data-room-preview="${r.id}" type="button">👁️ 預覽</button>
+          </div>
         </div>
       `;
     }).join('');
+    this.roomShopPanelEl.innerHTML = previewBanner + cards;
+  }
+
+  private openRoomPreview(startIndex: number): void {
+    this.closeRoomPreview(false);
+    const host = document.getElementById('game-container')?.parentElement;
+    if (!host) return;
+
+    this.previewRoomIndex = ((startIndex % ROOM_THEMES.length) + ROOM_THEMES.length) % ROOM_THEMES.length;
+    this.previewPeriod = 'day';
+
+    const bar = document.createElement('div');
+    bar.className = 'room-preview-bar';
+    bar.innerHTML = `
+      <div class="room-preview-row">
+        <button class="rp-nav-btn" data-rp="prev" type="button">◀</button>
+        <div class="rp-title"></div>
+        <button class="rp-nav-btn" data-rp="next" type="button">▶</button>
+      </div>
+      <div class="room-preview-row">
+        <button class="rp-period-btn is-active" data-rp-period="day" type="button">☀️ 白天</button>
+        <button class="rp-period-btn" data-rp-period="dusk" type="button">🌅 黃昏</button>
+        <button class="rp-period-btn" data-rp-period="night" type="button">🌙 夜晚</button>
+        <button class="rp-exit-btn" data-rp="exit" type="button">✕ 結束</button>
+      </div>
+    `;
+
+    bar.addEventListener('click', (e) => {
+      const target = (e.target as HTMLElement).closest<HTMLButtonElement>('button');
+      if (!target) return;
+      this.soundManager.playClick();
+      const action = target.dataset.rp;
+      const period = target.dataset.rpPeriod as 'day' | 'dusk' | 'night' | undefined;
+      if (action === 'prev') {
+        this.previewRoomIndex = (this.previewRoomIndex - 1 + ROOM_THEMES.length) % ROOM_THEMES.length;
+        this.applyRoomPreview();
+      } else if (action === 'next') {
+        this.previewRoomIndex = (this.previewRoomIndex + 1) % ROOM_THEMES.length;
+        this.applyRoomPreview();
+      } else if (action === 'exit') {
+        this.closeRoomPreview(true);
+      } else if (period) {
+        this.previewPeriod = period;
+        this.applyRoomPreview();
+      }
+    });
+
+    host.appendChild(bar);
+    this.roomPreviewBar = bar;
+    this.applyRoomPreview();
+  }
+
+  private applyRoomPreview(): void {
+    const room = ROOM_THEMES[this.previewRoomIndex];
+    const titleEl = this.roomPreviewBar?.querySelector('.rp-title');
+    if (titleEl) {
+      titleEl.textContent = `${room.emoji} ${room.name} (${this.previewRoomIndex + 1}/${ROOM_THEMES.length})`;
+    }
+    this.roomPreviewBar?.querySelectorAll<HTMLButtonElement>('.rp-period-btn').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.rpPeriod === this.previewPeriod);
+    });
+    this.game.events.emit('room-preview', { themeId: room.id, period: this.previewPeriod });
+  }
+
+  private closeRoomPreview(restoreRoom: boolean): void {
+    this.roomPreviewBar?.remove();
+    this.roomPreviewBar = undefined;
+    if (restoreRoom) {
+      this.game.events.emit('room-preview', { themeId: null, period: null });
+    }
   }
 
   private updateRoomSwitchButton(state: PetState): void {

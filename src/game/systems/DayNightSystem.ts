@@ -32,6 +32,7 @@ export class DayNightSystem {
 
   private lightsOffOverlay!: Phaser.GameObjects.Rectangle;
   private checkTimer?: Phaser.Time.TimerEvent;
+  private forcedPeriod: TimePeriod | null = null;
 
   constructor(scene: Phaser.Scene, initialTheme: RoomThemeId = 'living') {
     this.scene = scene;
@@ -71,7 +72,17 @@ export class DayNightSystem {
     this.mountRoom(themeId, animate);
   }
 
+  /** 預覽模式：強制顯示指定時段（傳入 null 恢復依現實時間） */
+  setPreviewPeriod(period: TimePeriod | null, animate = true): void {
+    this.forcedPeriod = period;
+    const nextPeriod = period ?? this.resolveTimePeriod(new Date().getHours());
+    if (nextPeriod === this.currentPeriod) return;
+    this.currentPeriod = nextPeriod;
+    this.applyPeriodVisuals(animate);
+  }
+
   refreshBySystemTime(animate = true): TimePeriod {
+    if (this.forcedPeriod) return this.currentPeriod;
     const nextPeriod = this.resolveTimePeriod(new Date().getHours());
     if (nextPeriod === this.currentPeriod) {
       return this.currentPeriod;

@@ -11,7 +11,8 @@ import type {
   ThoughtType
 } from '../../types/pet';
 import { bindResponsiveCamera, GAME_HEIGHT, GAME_WIDTH } from '../config';
-import { DayNightSystem } from '../systems/DayNightSystem';
+import { DayNightSystem, type TimePeriod } from '../systems/DayNightSystem';
+import type { RoomThemeId } from '../../data/rooms';
 import { getMiniGameConfig, isMiniGameId, type MiniGameId } from '../../data/miniGames';
 
 /**
@@ -183,6 +184,7 @@ export class RoomScene extends Phaser.Scene {
     this.game.events.on('bed-upgraded', this.playBedCelebration, this);
     this.game.events.on('train-skill', this.handleTrainSkill, this);
     this.game.events.on('shake-pet', this.handleShakePet, this);
+    this.game.events.on('room-preview', this.handleRoomPreview, this);
 
     this.maybeLaunchDevMiniGame();
 
@@ -199,6 +201,7 @@ export class RoomScene extends Phaser.Scene {
       this.game.events.off('bed-upgraded', this.playBedCelebration, this);
       this.game.events.off('train-skill', this.handleTrainSkill, this);
       this.game.events.off('shake-pet', this.handleShakePet, this);
+      this.game.events.off('room-preview', this.handleRoomPreview, this);
     });
   }
 
@@ -1246,6 +1249,12 @@ export class RoomScene extends Phaser.Scene {
   }
 
   // ==================== 狀態同步 ====================
+
+  private handleRoomPreview(payload: { themeId: RoomThemeId | null; period?: TimePeriod | null }): void {
+    const targetRoom = payload.themeId ?? (this.petManager ? this.petManager.getState().currentRoom : 'living');
+    this.dayNightSystem.setRoomTheme(targetRoom, true);
+    this.dayNightSystem.setPreviewPeriod(payload.period ?? null, true);
+  }
 
   private handleRefreshDayNight(): void {
     this.dayNightSystem.refreshBySystemTime(true);
