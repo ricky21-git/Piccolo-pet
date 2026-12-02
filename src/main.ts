@@ -57,6 +57,15 @@ async function bootstrap(): Promise<void> {
       const res = petManager.equipOutfit(outfitParam as never);
       console.info(`[DEV] 穿上服裝 ${outfitParam}：${res.success ? '成功' : res.message}`);
     }
+    if (params.has('unlockRooms')) {
+      petManager.unlockAllRoomsForDev();
+      console.info('[DEV] 已解鎖全部 9 間房間');
+    }
+    const roomParam = params.get('room');
+    if (roomParam) {
+      const res = petManager.buyOrEquipRoom(roomParam as never);
+      console.info(`[DEV] 切換房間 ${roomParam}：${res.success ? '成功' : res.message}`);
+    }
   }
 
   // 2. 初始化 8-bit Web Audio 音效系統並綁定 iOS 首次觸控自動解鎖

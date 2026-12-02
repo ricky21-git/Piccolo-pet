@@ -1,4 +1,4 @@
-/** 寵物房間主題 ID（共 9 種） */
+/** 寵物房間主題 ID（共 9 種，全部使用 Gemini 16-bit 像素背景） */
 export type RoomThemeId =
   | 'living'
   | 'tatami'
@@ -18,7 +18,7 @@ export interface RoomThemeConfig {
   desc: string;
   /** 簡短空間加成說明 */
   bonusText: string;
-  /** 非預設房間的背景圖路徑（相對於 public/） */
+  /** 房間背景圖路徑（相對於 public/） */
   assetPath?: string;
   /** Phaser 貼圖 key */
   textureKey?: string;
@@ -38,8 +38,11 @@ export const ROOM_THEMES: readonly RoomThemeConfig[] = [
     price: 0,
     desc: '木樑天花、半腰護牆板、窗簾日光與編織地毯',
     bonusText: '基礎平衡空間',
-    edgeWallColor: 0xf7ebd4,
-    edgeFloorColor: 0xd6a56e
+    assetPath: 'assets/rooms/room_living.png',
+    textureKey: 'room_living',
+    edgeWallColor: 0xf4e8cf,
+    edgeFloorColor: 0xb97c46,
+    nightWarmGlow: { x: 258, y: 156, r: 95 }
   },
   {
     id: 'tatami',
@@ -61,8 +64,11 @@ export const ROOM_THEMES: readonly RoomThemeConfig[] = [
     price: 240,
     desc: '暖紅磚牆、黑板菜單、條紋遮陽棚與愛迪生吊燈',
     bonusText: '餵食與美食飽食度額外 +15%',
-    edgeWallColor: 0x9c5a44,
-    edgeFloorColor: 0x7b5238
+    assetPath: 'assets/rooms/room_cafe.png',
+    textureKey: 'room_cafe',
+    edgeWallColor: 0x8f4c38,
+    edgeFloorColor: 0x7c5b43,
+    nightWarmGlow: { x: 248, y: 88, r: 105 }
   },
   {
     id: 'sunroom',
@@ -84,8 +90,11 @@ export const ROOM_THEMES: readonly RoomThemeConfig[] = [
     price: 350,
     desc: '三角帆布帳篷、松林湖景、三角旗與暖光露營燈',
     bonusText: '散步與跑步金幣額外 +15%',
-    edgeWallColor: 0xd9c7a3,
-    edgeFloorColor: 0x8f6642
+    assetPath: 'assets/rooms/room_camp.png',
+    textureKey: 'room_camp',
+    edgeWallColor: 0xeadbc0,
+    edgeFloorColor: 0x99673c,
+    nightWarmGlow: { x: 318, y: 318, r: 85 }
   },
   {
     id: 'beach',
@@ -107,8 +116,11 @@ export const ROOM_THEMES: readonly RoomThemeConfig[] = [
     price: 480,
     desc: '奶油薄荷磚牆、法式花窗、可頌麵包架與拼花木地板',
     bonusText: '日常飽食度下降減緩 20%',
-    edgeWallColor: 0xf7efd8,
-    edgeFloorColor: 0xd49d6a
+    assetPath: 'assets/rooms/room_bakery.png',
+    textureKey: 'room_bakery',
+    edgeWallColor: 0xf8eed2,
+    edgeFloorColor: 0xd1945c,
+    nightWarmGlow: { x: 266, y: 180, r: 95 }
   },
   {
     id: 'loft',
@@ -117,9 +129,11 @@ export const ROOM_THEMES: readonly RoomThemeConfig[] = [
     price: 600,
     desc: '斜屋頂天窗、整面像素書櫃與暖光小燈串',
     bonusText: '才藝訓練熟練度額外 +15%',
-    edgeWallColor: 0x8f6647,
-    edgeFloorColor: 0x6f472e,
-    nightWarmGlow: { x: 300, y: 180, r: 115 }
+    assetPath: 'assets/rooms/room_loft.png',
+    textureKey: 'room_loft',
+    edgeWallColor: 0x7a5036,
+    edgeFloorColor: 0x6b4128,
+    nightWarmGlow: { x: 332, y: 185, r: 105 }
   },
   {
     id: 'space',
@@ -128,8 +142,11 @@ export const ROOM_THEMES: readonly RoomThemeConfig[] = [
     price: 750,
     desc: '圓形全景舷窗俯瞰土星與星海、科技儀表與星環地板',
     bonusText: '所有小遊戲金幣額外 +15%',
-    edgeWallColor: 0x222b45,
-    edgeFloorColor: 0x2c3654
+    assetPath: 'assets/rooms/room_space.png',
+    textureKey: 'room_space',
+    edgeWallColor: 0x222c44,
+    edgeFloorColor: 0x26314a,
+    nightWarmGlow: { x: 180, y: 215, r: 110 }
   }
 ];
 

@@ -1112,6 +1112,24 @@ export class PetManager {
     };
   }
 
+  /** 開發用：一次解鎖全部房間主題（僅 npm run dev 透過 ?unlockRooms 呼叫） */
+  unlockAllRoomsForDev(): void {
+    const allIds: RoomThemeId[] = [
+      'living',
+      'tatami',
+      'cafe',
+      'sunroom',
+      'camp',
+      'beach',
+      'bakery',
+      'loft',
+      'space'
+    ];
+    this.state.unlockedRooms = allIds;
+    void this.save();
+    this.notify();
+  }
+
   /** 購買新房間或免費切換已解鎖房間 */
   buyOrEquipRoom(roomId: RoomThemeId): ActionResult & { isNewPurchase?: boolean; room?: RoomThemeConfig } {
     const room = getRoomThemeConfig(roomId);
