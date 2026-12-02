@@ -23,7 +23,7 @@ export const RUN_PERK_INFO: Record<RunPerk, { label: string; desc: string }> = {
   steady: { label: '🐢 慢慢跑', desc: '速度放慢、障礙較少' }
 };
 
-/** 14 隻公園狗狗的跑步特性 */
+/** 24 隻公園狗狗的跑步特性 */
 const RUN_BUDDY_TRAITS: Record<string, RunBuddyTrait> = {
   dog_golden_retriever: { pace: 1.0, perk: 'cheer' },
   dog_poodle_black: { pace: 1.0, perk: 'magnet' },
@@ -38,7 +38,17 @@ const RUN_BUDDY_TRAITS: Record<string, RunBuddyTrait> = {
   dog_german_shepherd: { pace: 1.05, perk: 'heart' },
   dog_chihuahua: { pace: 0.85, perk: 'steady' },
   dog_pomeranian: { pace: 0.9, perk: 'cheer' },
-  dog_corgi: { pace: 0.88, perk: 'steady' }
+  dog_corgi: { pace: 0.88, perk: 'steady' },
+  dog_husky: { pace: 1.15, perk: 'speedy' },
+  dog_french_bulldog: { pace: 0.88, perk: 'steady' },
+  dog_dachshund: { pace: 0.92, perk: 'sniffer' },
+  dog_pug: { pace: 0.86, perk: 'cheer' },
+  dog_dalmatian: { pace: 1.18, perk: 'speedy' },
+  dog_bichon: { pace: 0.92, perk: 'cheer' },
+  dog_akita: { pace: 1.02, perk: 'heart' },
+  dog_schnauzer: { pace: 1.0, perk: 'magnet' },
+  dog_bernese: { pace: 0.96, perk: 'heart' },
+  dog_maltese: { pace: 0.86, perk: 'steady' }
 };
 
 const DEFAULT_TRAIT: RunBuddyTrait = { pace: 1.0, perk: 'cheer' };

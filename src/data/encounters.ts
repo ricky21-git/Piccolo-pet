@@ -114,14 +114,14 @@ export function resolveOutdoorTimePeriod(): TimePeriod {
 }
 
 /**
- * 完整 28 種公園散步隨機遭遇角色設定表
- * - A. 14 種狗狗（dog）
- * - B. 6 種公園小生物（critter）
- * - C. 4 種時段限定彩蛋（rare）
- * - D. 4 種公園干擾物（obstacle）
+ * 完整 48 種公園散步隨機遭遇角色設定表
+ * - A. 24 種狗狗（dog）
+ * - B. 12 種公園小生物（critter）
+ * - C. 6 種時段限定彩蛋（rare）
+ * - D. 6 種公園干擾物（obstacle）
  */
 export const ENCOUNTER_CONFIGS: readonly EncounterConfig[] = [
-  // ==================== A. 14 種狗狗（category: 'dog'） ====================
+  // ==================== A. 24 種狗狗（category: 'dog'） ====================
   {
     id: 'dog_golden_retriever',
     name: '黃金獵犬',
@@ -361,7 +361,178 @@ export const ENCOUNTER_CONFIGS: readonly EncounterConfig[] = [
     interactionType: 'tap'
   },
 
-  // ==================== B. 6 種公園小生物（category: 'critter'） ====================
+  {
+    id: 'dog_husky',
+    name: '哈士奇',
+    category: 'dog',
+    spriteKey: 'enc_dog_husky',
+    timeOfDay: ['day', 'night'],
+    weight: 9,
+    displayHeight: 114,
+    placement: 'ground',
+    introBubble: '「嗷嗚——一起衝刺吧！」',
+    successBubble: '「二哈搞笑翻滾！❄️」',
+    failBubble: '「自己往草叢衝走了…」',
+    introSound: 'bark',
+    successSound: 'happyBark',
+    rewards: { happiness: 13, coins: 9 },
+    interactionType: 'tap'
+  },
+  {
+    id: 'dog_french_bulldog',
+    name: '法國鬥牛犬',
+    category: 'dog',
+    spriteKey: 'enc_dog_french_bulldog',
+    timeOfDay: ['day', 'dusk'],
+    weight: 10,
+    displayHeight: 90,
+    placement: 'ground',
+    introBubble: '「呼嚕呼嚕～要來打招呼嗎？」',
+    successBubble: '「蝙蝠耳抖呀抖超可愛！💖」',
+    failBubble: '「慢慢扭著屁股走開了～」',
+    introSound: 'whine',
+    successSound: 'happyBark',
+    rewards: { happiness: 11, coins: 7 },
+    interactionType: 'tap'
+  },
+  {
+    id: 'dog_dachshund',
+    name: '臘腸犬',
+    category: 'dog',
+    spriteKey: 'enc_dog_dachshund',
+    timeOfDay: ['day', 'dusk'],
+    weight: 10,
+    displayHeight: 78,
+    placement: 'ground',
+    introBubble: '「嗅嗅～地上有好聞的味道！」',
+    successBubble: '「一起挖出小金幣！🪙」',
+    failBubble: '「短腿嗒嗒嗒跑遠囉～」',
+    introSound: 'bark',
+    successSound: 'happyBark',
+    rewards: { happiness: 10, coins: 10 },
+    interactionType: 'tap'
+  },
+  {
+    id: 'dog_pug',
+    name: '巴哥犬',
+    category: 'dog',
+    spriteKey: 'enc_dog_pug',
+    timeOfDay: ['day', 'dusk'],
+    weight: 10,
+    displayHeight: 86,
+    placement: 'ground',
+    introBubble: '「噗嚕…請問有帶點心嗎？」',
+    successBubble: '「圓眼閃亮亮好開心！✨」',
+    failBubble: '「打個小呵欠走過去了～」',
+    introSound: 'whine',
+    successSound: 'happyBark',
+    rewards: { happiness: 12, coins: 6 },
+    interactionType: 'tap'
+  },
+  {
+    id: 'dog_dalmatian',
+    name: '大麥町',
+    category: 'dog',
+    spriteKey: 'enc_dog_dalmatian',
+    timeOfDay: ['day'],
+    weight: 8,
+    displayHeight: 116,
+    placement: 'ground',
+    introBubble: '「汪！要不要來比誰跑得快？」',
+    successBubble: '「帥氣擊掌！滿點活力！⚡」',
+    failBubble: '「像風一樣跑過草地了～」',
+    introSound: 'bark',
+    successSound: 'happyBark',
+    rewards: { happiness: 12, coins: 10 },
+    interactionType: 'tap'
+  },
+  {
+    id: 'dog_bichon',
+    name: '比熊犬',
+    category: 'dog',
+    spriteKey: 'enc_dog_bichon',
+    timeOfDay: ['day'],
+    weight: 9,
+    displayHeight: 88,
+    placement: 'ground',
+    introBubble: '「軟綿綿的雲朵來找你玩囉！」',
+    successBubble: '「澎澎毛蹭蹭超療癒！☁️」',
+    failBubble: '「像棉花糖一樣飄走囉～」',
+    introSound: 'happyBark',
+    successSound: 'happyBark',
+    rewards: { happiness: 14, coins: 7 },
+    interactionType: 'tap'
+  },
+  {
+    id: 'dog_akita',
+    name: '秋田犬',
+    category: 'dog',
+    spriteKey: 'enc_dog_akita',
+    timeOfDay: ['dusk', 'night'],
+    weight: 8,
+    displayHeight: 116,
+    placement: 'ground',
+    introBubble: '「晚上散步辛苦了，汪。」',
+    successBubble: '「沉穩點頭致意，好有安全感！🛡️」',
+    failBubble: '「靜靜目送你離開…」',
+    introSound: 'bark',
+    successSound: 'happyBark',
+    rewards: { happiness: 12, coins: 9, health: 4 },
+    interactionType: 'tap'
+  },
+  {
+    id: 'dog_schnauzer',
+    name: '雪納瑞',
+    category: 'dog',
+    spriteKey: 'enc_dog_schnauzer',
+    timeOfDay: ['day', 'dusk'],
+    weight: 9,
+    displayHeight: 94,
+    placement: 'ground',
+    introBubble: '「咳咳！年輕狗，才藝練得如何？」',
+    successBubble: '「白鬍子老師誇你聰明！🎓」',
+    failBubble: '「搖搖頭繼續巡視公園～」',
+    introSound: 'bark',
+    successSound: 'happyBark',
+    rewards: { happiness: 10, coins: 8, skill: 5 },
+    interactionType: 'tap'
+  },
+  {
+    id: 'dog_bernese',
+    name: '伯恩山犬',
+    category: 'dog',
+    spriteKey: 'enc_dog_bernese',
+    timeOfDay: ['day', 'night'],
+    weight: 8,
+    displayHeight: 122,
+    placement: 'ground',
+    introBubble: '「汪～大大的擁抱送給你！」',
+    successBubble: '「暖呼呼毛絨靠靠！💖」',
+    failBubble: '「溫柔地揮揮大腳掌～」',
+    introSound: 'happyBark',
+    successSound: 'happyBark',
+    rewards: { happiness: 15, coins: 9, health: 4 },
+    interactionType: 'tap'
+  },
+  {
+    id: 'dog_maltese',
+    name: '馬爾濟斯',
+    category: 'dog',
+    spriteKey: 'enc_dog_maltese',
+    timeOfDay: ['day'],
+    weight: 9,
+    displayHeight: 80,
+    placement: 'ground',
+    introBubble: '「我的蝴蝶結今天可愛嗎？🎀」',
+    successBubble: '「開心原地轉圈圈！✨」',
+    failBubble: '「優雅地小碎步離開了～」',
+    introSound: 'whine',
+    successSound: 'happyBark',
+    rewards: { happiness: 12, coins: 8 },
+    interactionType: 'tap'
+  },
+
+  // ==================== B. 12 種公園小生物（category: 'critter'） ====================
   {
     id: 'critter_squirrel',
     name: '抱橡果松鼠',
@@ -465,7 +636,110 @@ export const ENCOUNTER_CONFIGS: readonly EncounterConfig[] = [
     interactionType: 'tap'
   },
 
-  // ==================== C. 4 種時段限定彩蛋（category: 'rare'） ====================
+  {
+    id: 'critter_duckling',
+    name: '公園小鴨',
+    category: 'critter',
+    spriteKey: 'enc_critter_duckling',
+    timeOfDay: ['day'],
+    weight: 10,
+    displayHeight: 66,
+    placement: 'ground',
+    introBubble: '「呱呱！排隊過草地囉～」',
+    successBubble: '「小鴨搖尾巴謝謝你讓路！🐤」',
+    failBubble: '「搖搖擺擺走進池塘了～」',
+    introSound: 'click',
+    successSound: 'happyBark',
+    rewards: { happiness: 10, coins: 6 },
+    interactionType: 'tap'
+  },
+  {
+    id: 'critter_frog',
+    name: '池塘小青蛙',
+    category: 'critter',
+    spriteKey: 'enc_critter_frog',
+    timeOfDay: ['day', 'dusk'],
+    weight: 9,
+    displayHeight: 60,
+    placement: 'ground',
+    introBubble: '「呱呱～要一起比跳高嗎？」',
+    successBubble: '「噗通！一起跳得好開心！🐸」',
+    failBubble: '「跳進草叢不見蹤影～」',
+    introSound: 'click',
+    successSound: 'happyBark',
+    rewards: { happiness: 9, coins: 7 },
+    interactionType: 'tap'
+  },
+  {
+    id: 'critter_bunny',
+    name: '草地野兔',
+    category: 'critter',
+    spriteKey: 'enc_critter_bunny',
+    timeOfDay: ['day', 'dusk'],
+    weight: 9,
+    displayHeight: 76,
+    placement: 'ground',
+    introBubble: '「長耳朵抖抖～好溫馴的狗狗！」',
+    successBubble: '「輕輕碰碰鼻子交朋友！🐰」',
+    failBubble: '「蹦蹦跳跳躲回洞裡囉～」',
+    introSound: 'click',
+    successSound: 'happyBark',
+    rewards: { happiness: 12, coins: 8 },
+    interactionType: 'tap'
+  },
+  {
+    id: 'critter_butterfly',
+    name: '藍鳳蝶',
+    category: 'critter',
+    spriteKey: 'enc_critter_butterfly',
+    timeOfDay: ['day'],
+    weight: 10,
+    displayHeight: 62,
+    placement: 'air',
+    introBubble: '「翩翩飛舞停在鼻尖上～🦋」',
+    successBubble: '「陽光下閃耀藍金翅膀！✨」',
+    failBubble: '「隨風飛向花叢去了～」',
+    introSound: 'click',
+    successSound: 'clean',
+    rewards: { happiness: 11, coins: 6 },
+    interactionType: 'tap'
+  },
+  {
+    id: 'critter_raccoon',
+    name: '夜晚小浣熊',
+    category: 'critter',
+    spriteKey: 'enc_critter_raccoon',
+    timeOfDay: ['dusk', 'night'],
+    weight: 9,
+    displayHeight: 84,
+    placement: 'ground',
+    introBubble: '「嘿嘿，我在洗閃亮亮的小石頭！」',
+    successBubble: '「分你幾枚亮晶晶金幣！🪙」',
+    failBubble: '「抱著小石頭溜進樹叢了～」',
+    introSound: 'click',
+    successSound: 'happyBark',
+    rewards: { happiness: 10, coins: 12 },
+    interactionType: 'tap'
+  },
+  {
+    id: 'critter_cat_calico',
+    name: '親人三花貓',
+    category: 'critter',
+    spriteKey: 'enc_critter_cat_calico',
+    timeOfDay: ['day', 'dusk'],
+    weight: 9,
+    displayHeight: 80,
+    placement: 'ground',
+    introBubble: '「喵～這隻狗狗看起來很溫柔呢」',
+    successBubble: '「呼嚕呼嚕蹭了一下！🐱💖」',
+    failBubble: '「伸個懶腰跳上圍牆囉～」',
+    introSound: 'whine',
+    successSound: 'happyBark',
+    rewards: { happiness: 13, coins: 8 },
+    interactionType: 'tap'
+  },
+
+  // ==================== C. 6 種時段限定彩蛋（category: 'rare'） ====================
   {
     id: 'special_fireflies',
     name: '發光螢火蟲群',
@@ -535,7 +809,42 @@ export const ENCOUNTER_CONFIGS: readonly EncounterConfig[] = [
     interactionType: 'tap'
   },
 
-  // ==================== D. 4 種公園干擾物（category: 'obstacle'） ====================
+  {
+    id: 'special_rainbow_bird',
+    name: '彩虹藍鳥',
+    category: 'rare',
+    spriteKey: 'enc_special_rainbow_bird',
+    timeOfDay: ['day'],
+    weight: 8,
+    displayHeight: 74,
+    placement: 'air',
+    introBubble: '「啾啾！傳說中的幸運青鳥飛來了！🌈」',
+    successBubble: '「灑下七彩幸運羽！心情與金幣大豐收！✨」',
+    failBubble: '「化作一道彩虹飛向雲端…」',
+    introSound: 'clean',
+    successSound: 'clean',
+    rewards: { happiness: 22, coins: 22, health: 8 },
+    interactionType: 'tap'
+  },
+  {
+    id: 'special_moon_fox',
+    name: '月光小狐狸',
+    category: 'rare',
+    spriteKey: 'enc_special_moon_fox',
+    timeOfDay: ['night'],
+    weight: 8,
+    displayHeight: 94,
+    placement: 'ground',
+    introBubble: '「在月光下散步的旅人，送你祝福 🌙」',
+    successBubble: '「月光輕撫毛髮！全狀態閃耀加分！🌟」',
+    failBubble: '「化作點點星光消散在夜色裡…」',
+    introSound: 'clean',
+    successSound: 'clean',
+    rewards: { happiness: 24, coins: 24, health: 10 },
+    interactionType: 'tap'
+  },
+
+  // ==================== D. 6 種公園干擾物（category: 'obstacle'） ====================
   {
     id: 'hazard_grumpy_cat',
     name: '炸毛野貓',
@@ -606,6 +915,42 @@ export const ENCOUNTER_CONFIGS: readonly EncounterConfig[] = [
     successSound: 'happyBark',
     rewards: { happiness: 8, coins: 6 },
     penalty: { hygiene: -8 },
+    interactionType: 'tap'
+  },
+  {
+    id: 'hazard_mud_puddle',
+    name: '泥巴水窪',
+    category: 'obstacle',
+    spriteKey: 'enc_hazard_mud_puddle',
+    timeOfDay: ['day', 'dusk'],
+    weight: 10,
+    displayHeight: 58,
+    placement: 'ground',
+    introBubble: '「前面有大泥坑！快拉牽繩繞過去！」',
+    successBubble: '「帥氣跨過泥坑沒弄髒腳腳！✨」',
+    failBubble: '「撲通踩進泥巴，全身髒兮兮…💦」',
+    introSound: 'alert',
+    successSound: 'clean',
+    rewards: { happiness: 8, coins: 7 },
+    penalty: { hygiene: -10 },
+    interactionType: 'tap'
+  },
+  {
+    id: 'hazard_beehive',
+    name: '嗡嗡蜂窩',
+    category: 'obstacle',
+    spriteKey: 'enc_hazard_beehive',
+    timeOfDay: ['day'],
+    weight: 9,
+    displayHeight: 74,
+    placement: 'hanging',
+    introBubble: '「嗡嗡嗡…樹上有蜂窩，快悄悄走開！」',
+    successBubble: '「乖乖安靜通過，還撿到幸運金幣！🍯」',
+    failBubble: '「被蜜蜂追著跑了一小段…😵」',
+    introSound: 'alert',
+    successSound: 'happyBark',
+    rewards: { happiness: 9, coins: 8 },
+    penalty: { happiness: -8 },
     interactionType: 'tap'
   }
 ];
