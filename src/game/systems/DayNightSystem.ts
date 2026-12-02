@@ -24,6 +24,7 @@ export class DayNightSystem {
 
   private activeRoomRoot?: Phaser.GameObjects.Container;
   private periodLayers?: Record<TimePeriod, Phaser.GameObjects.Container>;
+  private roomBgImage?: Phaser.GameObjects.Image;
   private tintOverlay?: Phaser.GameObjects.Rectangle;
   private warmGlow?: Phaser.GameObjects.Arc;
   private nightStarsContainer?: Phaser.GameObjects.Container;
@@ -33,6 +34,7 @@ export class DayNightSystem {
   private lightsOffOverlay!: Phaser.GameObjects.Rectangle;
   private checkTimer?: Phaser.Time.TimerEvent;
   private forcedPeriod: TimePeriod | null = null;
+  private onResizeBound: () => void;
 
   constructor(scene: Phaser.Scene, initialTheme: RoomThemeId = 'living') {
     this.scene = scene;
@@ -44,6 +46,9 @@ export class DayNightSystem {
       .setDepth(45);
 
     this.mountRoom(initialTheme, false);
+
+    this.onResizeBound = () => this.fitRoomBgToViewport();
+    this.scene.scale.on(Phaser.Scale.Events.RESIZE, this.onResizeBound);
 
     this.checkTimer = this.scene.time.addEvent({
       delay: 60000,
@@ -105,6 +110,7 @@ export class DayNightSystem {
   destroy(): void {
     this.checkTimer?.remove();
     this.checkTimer = undefined;
+    this.scene.scale.off(Phaser.Scale.Events.RESIZE, this.onResizeBound);
     this.clearCurrentRoom();
   }
 
@@ -117,6 +123,7 @@ export class DayNightSystem {
     this.activeRoomRoot?.destroy(true);
     this.activeRoomRoot = undefined;
     this.periodLayers = undefined;
+    this.roomBgImage = undefined;
     this.tintOverlay = undefined;
     this.warmGlow = undefined;
     this.nightStarsContainer = undefined;
@@ -128,6 +135,7 @@ export class DayNightSystem {
     this.starTweens = [];
     this.starObjects = [];
     this.periodLayers = undefined;
+    this.roomBgImage = undefined;
     this.tintOverlay = undefined;
     this.warmGlow = undefined;
     this.nightStarsContainer = undefined;
@@ -252,9 +260,13 @@ export class DayNightSystem {
     bleed.fillRect(-PAD_X, FLOOR_Y, FULL_W, GAME_HEIGHT - FLOOR_Y + PAD_Y);
     root.add(bleed);
 
+    // 以牆地交界線（originY = 0.66, y = FLOOR_Y）為錨點等比 Cover 撐滿整個螢幕，
+    // 確保 iOS 長螢幕或寬螢幕全螢幕滿版不縮小留邊，且地板線永遠對齊狗狗腳底
     const bgImg = this.scene.add
-      .image(GAME_WIDTH / 2, GAME_HEIGHT / 2, textureKey)
-      .setDisplaySize(GAME_WIDTH, GAME_HEIGHT);
+      .image(GAME_WIDTH / 2, FLOOR_Y, textureKey)
+      .setOrigin(0.5, 0.66);
+    this.roomBgImage = bgImg;
+    this.fitRoomBgToViewport();
     root.add(bgImg);
 
     this.tintOverlay = this.scene.add.rectangle(
@@ -291,6 +303,28 @@ export class DayNightSystem {
     }
     root.add(stars);
     this.nightStarsContainer = stars;
+  }
+
+  /** 依目前相機可視世界範圍，以地平線為中心等比 Cover 撐滿整張房間背景（修正 iOS 長螢幕縮小留邊問題） */
+  private fitRoomBgToViewport(): void {
+    const bg = this.roomBgImage;
+    const cam = this.scene.cameras?.main;
+    if (!bg || !bg.active || !cam) return;
+
+    const zoom = cam.zoom > 0 ? cam.zoom : 1;
+    const viewW = this.scene.scale.width / zoom;
+    const viewH = this.scene.scale.height / zoom;
+    const viewTop = GAME_HEIGHT / 2 - viewH / 2;
+    const viewBottom = GAME_HEIGHT / 2 + viewH / 2;
+
+    const horizonRatio = 0.66;
+    const scaleW = viewW / GAME_WIDTH;
+    const scaleTop = (FLOOR_Y - viewTop) / (GAME_HEIGHT * horizonRatio);
+    const scaleBottom = (viewBottom - FLOOR_Y) / (GAME_HEIGHT * (1 - horizonRatio));
+    const coverScale = Math.max(1, scaleW, scaleTop, scaleBottom);
+
+    bg.setPosition(GAME_WIDTH / 2, FLOOR_Y);
+    bg.setDisplaySize(GAME_WIDTH * coverScale, GAME_HEIGHT * coverScale);
   }
 
   // ==================== 共用像素窗景與星空小工具 ====================
