@@ -40,6 +40,7 @@ import {
   type OutfitId
 } from '../data/outfits';
 import { OUTFIT_CHANGED_EVENT } from '../managers/OutfitManager';
+import { OUTFIT_SHEET_LAYOUT } from '../data/outfitSheetLayout';
 import {
   formatMiniGameStatDeltas,
   getMiniGameConfig,
@@ -906,7 +907,9 @@ export class UIController {
       return `<div class="outfit-thumb outfit-thumb-emoji" aria-hidden="true">${outfit.icon}</div>`;
     }
     const url = getOutfitAssetUrl(outfit.id, 'main');
-    return `<div class="outfit-thumb" style="background-image:url('${url}')" aria-hidden="true"></div>`;
+    // 縮圖比例跟著服裝圖格尺寸走（格子變高時才不會把腳切掉）
+    const { frameWidth, frameHeight } = OUTFIT_SHEET_LAYOUT.main;
+    return `<div class="outfit-thumb" style="background-image:url('${url}');aspect-ratio:${frameWidth} / ${frameHeight}" aria-hidden="true"></div>`;
   }
 
   /** 渲染衣櫃：只列出已解鎖服裝，點卡片即穿上 */

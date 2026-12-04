@@ -1976,7 +1976,8 @@ body {
 /* 從服裝圖集（2 欄 x 4 列）裁出第 0 格站姿當縮圖 */
 .outfit-thumb {
   width: 56px;
-  height: 41px;
+  /* 高度由 aspect-ratio（服裝圖格比例）決定，見 UIController.outfitThumbHtml */
+  height: auto;
   background-repeat: no-repeat;
   background-size: 200% 400%;
   background-position: 0 0;
@@ -1985,6 +1986,8 @@ body {
 }
 
 .outfit-thumb-emoji {
+  /* 「原本造型」沒有圖，固定成與服裝縮圖差不多的高度 */
+  height: 44px;
   display: grid;
   place-items: center;
   font-size: 28px;
@@ -1992,7 +1995,6 @@ body {
 
 .shop-item-icon .outfit-thumb {
   width: 40px;
-  height: 30px;
 }
 
 .outfit-price-tag {

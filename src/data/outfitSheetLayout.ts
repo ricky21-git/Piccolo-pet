@@ -8,7 +8,7 @@ export const OUTFIT_SHEET_LAYOUT = {
     "bottomPad": 8
   },
   "extra": {
-    "frameWidth": 276,
+    "frameWidth": 275,
     "frameHeight": 235,
     "bottomPad": 21
   }

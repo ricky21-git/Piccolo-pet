@@ -71,6 +71,11 @@ FRAME_ORDER: dict[str, list[int | None]] = {
 
 OUTFIT_THRESHOLD = 232
 
+# 腳底貼地：這些服裝對齊後若腳底高於原本狗狗的腳底（地面基準線）超過 FEET_SNAP_TOLERANCE px，
+# 就整格往下移到貼齊地面。聖誕帽讓身體高度量測偏大、狗狗被縮小，站姿腳底會浮起來
+FEET_SNAP_OUTFITS = {"santa"}
+FEET_SNAP_TOLERANCE = 2
+
 # 邊緣光暈判定：這批 16-bit 像素狗都有深色描邊（約 #1b1d2e），緊貼透明區的像素應該很暗；
 # 偏亮（亮度 > FRINGE_LUMA）且低飽和（max-min < FRINGE_SAT）的邊緣像素是 JPEG 壓縮在輪廓外
 # 產生的灰白光暈，逐輪剝除直到碰到深色描邊。棕色毛、黃雨衣、粉紅愛心等高飽和色不受影響。
@@ -584,6 +589,13 @@ def main() -> None:
                 removed += extra_removed
             if removed:
                 print(f"   🧹 {oid} 姿勢 {gi} 移除封閉殘留白底 {removed} px")
+            if oid in FEET_SNAP_OUTFITS:
+                bbox = scaled.getbbox()
+                # 錨點 = 原始影格內容底部；內容底部相對錨點的位置 = -rh + py + bbox 底
+                feet_gap = ref_img.height - (py + (bbox[3] if bbox else scaled.height))
+                if feet_gap > FEET_SNAP_TOLERANCE:
+                    print(f"   ⬇ {oid} 姿勢 {gi} 腳底浮起 {feet_gap} px，往下貼齊地面")
+                    py += feet_gap
             result[gi] = (scaled, px, py, ref_img.width, ref_img.height)
             report.append((oid, gi, round(iou, 3)))
         placed[oid] = result
