@@ -13,6 +13,7 @@ import type {
 import { bindResponsiveCamera, GAME_HEIGHT, GAME_WIDTH, showSceneFloatingText } from '../config';
 import { DayNightSystem, type TimePeriod } from '../systems/DayNightSystem';
 import { RoomHotspotSystem, type HotspotBounds } from '../systems/RoomHotspotSystem';
+import { HolidayDecorSystem } from '../systems/HolidayDecorSystem';
 import type { RoomHotspotConfig } from '../../data/roomHotspots';
 import { getRoomThemeConfig, type RoomThemeId } from '../../data/rooms';
 import { getMiniGameConfig, isMiniGameId, type MiniGameId } from '../../data/miniGames';
@@ -45,6 +46,7 @@ export class RoomScene extends Phaser.Scene {
   private soundManager?: SoundManager;
   private dayNightSystem!: DayNightSystem;
   private hotspotSystem!: RoomHotspotSystem;
+  private holidayDecor!: HolidayDecorSystem;
   private unsubscribe?: () => void;
 
   private petSprite!: Phaser.GameObjects.Sprite;
@@ -141,6 +143,10 @@ export class RoomScene extends Phaser.Scene {
   private isHotspotReacting = false;
   private hotspotReactTimer?: Phaser.Time.TimerEvent;
 
+  // 🎁 聖誕禮物（12/24、12/25 狗狗叼來一份禮物）
+  private christmasGift?: Phaser.GameObjects.Image;
+  private christmasGiftTimer?: Phaser.Time.TimerEvent;
+
   // 回呼：讓外部 UI 可以顯示訊息氣泡與高解析度即時飄字
   private onToast?: (msg: string) => void;
   private onFloatingText?: (
@@ -168,6 +174,8 @@ export class RoomScene extends Phaser.Scene {
     // 1. 初始化同步現實時間的多房間日夜光影系統（白天 / 黃昏 / 夜晚 + 關燈遮罩）
     const initRoom = this.petManager ? this.petManager.getState().currentRoom : 'living';
     this.dayNightSystem = new DayNightSystem(this, initRoom);
+    // 節日房間裝飾（聖誕樹、燈串），依日期自動開關
+    this.holidayDecor = new HolidayDecorSystem(this, this.dayNightSystem);
 
     // 1.5 繪製左側地板角落溫馨寵物小窩（依目前存檔款式繪製，高度貼齊背景地板）
     this.bedY = this.computeBedY();
@@ -201,6 +209,13 @@ export class RoomScene extends Phaser.Scene {
       onTap: (hotspot, bounds) => this.handleHotspotTap(hotspot, bounds)
     });
 
+    // 4.6 聖誕禮物日：狗狗醒著、有空時把禮物叼到主人面前
+    this.christmasGiftTimer = this.time.addEvent({
+      delay: 4000,
+      loop: true,
+      callback: () => this.maybePresentChristmasGift()
+    });
+
     // 5. 訂閱 PetManager 狀態變化
     if (this.petManager) {
       this.unsubscribe = this.petManager.subscribe((state, mood) => {
@@ -231,6 +246,7 @@ export class RoomScene extends Phaser.Scene {
       this.cleanupAllTimers();
       this.unsubscribe?.();
       this.hotspotSystem.destroy();
+      this.holidayDecor.destroy();
       this.dayNightSystem.destroy();
       this.game.events.off('pet-action', this.handleExternalAction, this);
       this.game.events.off('refresh-daynight', this.handleRefreshDayNight, this);
@@ -247,6 +263,7 @@ export class RoomScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     this.syncBedAnchor();
     this.syncFloorBounds();
+    this.holidayDecor?.update();
     if (this.hotspotSystem && this.petManager) {
       const state = this.petManager.getState();
       this.hotspotSystem.update(!state.isSleeping && !this.isBathingMode);
@@ -272,6 +289,7 @@ export class RoomScene extends Phaser.Scene {
     this.isHoldPetting = false;
     this.isWalkingToBed = false;
     this.isHotspotReacting = false;
+    this.christmasGift = undefined;
     this.floorBoundsKey = '';
     this.thoughtType = 'none';
     this.thoughtContainer = undefined;
@@ -296,6 +314,7 @@ export class RoomScene extends Phaser.Scene {
     this.trickTipExpireTimer?.remove();
     this.nightWhisperTimer?.remove();
     this.hotspotReactTimer?.remove();
+    this.christmasGiftTimer?.remove();
     this.thoughtHappyTimer?.remove();
     this.thoughtBlinkTween?.stop();
     this.castleSparkleTimer?.remove();
@@ -1953,6 +1972,89 @@ export class RoomScene extends Phaser.Scene {
       this.applyMoodAnimation('normal', false);
     }
     this.scheduleNextWander();
+  }
+
+  // ==================== 🎁 聖誕禮物 ====================
+
+  /** 聖誕禮物日每 4 秒檢查一次：狗狗醒著、沒在忙時走到前面放下禮物 */
+  private maybePresentChristmasGift(): void {
+    if (this.christmasGift?.active) return;
+    if (!this.petManager?.canClaimChristmasGift()) return;
+    if (!this.canWander() || this.isSeekingAttention || this.petManager.getState().isLonely) return;
+
+    this.wanderTimer?.remove();
+    this.walkTo(this.basePetX, this.frontPetY, () => {
+      if (this.christmasGift?.active || !this.petManager.canClaimChristmasGift()) return;
+      this.applyMoodAnimation(this.currentMood, false);
+      this.petSprite.setFlipX(false);
+      this.spawnChristmasGift(
+        Phaser.Math.Clamp(this.petSprite.x + 80, this.walkMinX, this.walkMaxX + 24),
+        this.petSprite.y
+      );
+      this.soundManager?.playHappyBark();
+      this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 108, 3);
+      this.onToast?.('🎁 狗狗叼來一份聖誕禮物！點一下打開看看～');
+      this.scheduleNextWander(6000);
+    });
+  }
+
+  private spawnChristmasGift(x: number, y: number): void {
+    // 禮物畫在狗狗前面（狗狗深度 20～29），避免被身體擋住點不到
+    const gift = this.add.image(x, y - 70, 'xmas_gift').setOrigin(0.5, 1).setDepth(30).setAlpha(0);
+    const baseScale = 36 / gift.height;
+    gift.setScale(baseScale).setInteractive({ useHandCursor: true });
+    this.christmasGift = gift;
+
+    this.tweens.add({ targets: gift, alpha: 1, duration: 150 });
+    this.tweens.add({
+      targets: gift,
+      y,
+      duration: 620,
+      ease: 'Bounce.easeOut',
+      onComplete: () => {
+        if (!gift.active) return;
+        // 落地後輕輕跳動吸引點擊
+        this.tweens.add({
+          targets: gift,
+          scaleY: baseScale * 0.9,
+          scaleX: baseScale * 1.08,
+          duration: 380,
+          yoyo: true,
+          repeat: -1,
+          repeatDelay: 900,
+          ease: 'Sine.easeInOut'
+        });
+      }
+    });
+
+    gift.once('pointerdown', () => this.openChristmasGift(gift));
+  }
+
+  private openChristmasGift(gift: Phaser.GameObjects.Image): void {
+    const res = this.petManager.claimChristmasGift();
+    this.tweens.killTweensOf(gift);
+    gift.disableInteractive();
+    this.tweens.add({
+      targets: gift,
+      scale: gift.scale * 1.5,
+      alpha: 0,
+      duration: 320,
+      ease: 'Back.easeIn',
+      onComplete: () => gift.destroy()
+    });
+    this.christmasGift = undefined;
+    if (!res.success) return;
+
+    this.soundManager?.playHappy();
+    this.soundManager?.playHappyBark();
+    this.spawnHeartBurst(gift.x, gift.y - 30, 6);
+    this.spawnBubbleSparkles(gift.x, gift.y - 20);
+    res.floatingTexts?.forEach((ft, i) =>
+      this.time.delayedCall(i * 200, () =>
+        showSceneFloatingText(this, gift.x, gift.y - 44 - i * 4, ft.text, ft.tone)
+      )
+    );
+    this.onToast?.(res.message);
   }
 
   // ==================== 才藝訓練演出、深夜彩蛋與手機搖一搖甩毛 ====================

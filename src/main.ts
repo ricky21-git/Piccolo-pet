@@ -5,6 +5,7 @@ import { PetManager } from './core/PetManager';
 import { createGameConfig } from './game/config';
 import { SoundManager } from './managers/SoundManager';
 import { UIController } from './ui/UIController';
+import { setHolidayDevOverride } from './data/holidays';
 
 /** 註冊 PWA Service Worker，偵測新版本時顯示底部可點擊更新提示條 */
 const updateSW = registerSW({
@@ -56,6 +57,15 @@ async function bootstrap(): Promise<void> {
     if (outfitParam) {
       const res = petManager.equipOutfit(outfitParam as never);
       console.info(`[DEV] 穿上服裝 ${outfitParam}：${res.success ? '成功' : res.message}`);
+    }
+    // ?holiday=christmas|none 強制開啟／關閉節日活動，?giftday 強制今天可以收到聖誕禮物
+    const holidayParam = params.get('holiday');
+    if (holidayParam === 'christmas' || holidayParam === 'none' || params.has('giftday')) {
+      setHolidayDevOverride(
+        holidayParam === 'christmas' || holidayParam === 'none' ? holidayParam : params.has('giftday') ? 'christmas' : null,
+        params.has('giftday')
+      );
+      console.info(`[DEV] 節日活動：${holidayParam ?? 'christmas'}${params.has('giftday') ? '（禮物日）' : ''}`);
     }
     if (params.has('unlockRooms')) {
       petManager.unlockAllRoomsForDev();

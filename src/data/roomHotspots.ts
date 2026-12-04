@@ -1,4 +1,5 @@
-import type { RoomThemeId } from './rooms';
+import { getActiveHoliday } from './holidays';
+import { getRoomThemeConfig, type RoomThemeId } from './rooms';
 
 /** 熱點特效用的小像素圖示（由 RoomHotspotSystem 以 textures.generate 產生） */
 export type HotspotPixelId =
@@ -15,7 +16,8 @@ export type HotspotPixelId =
   | 'coconut'
   | 'fish'
   | 'confetti'
-  | 'steam';
+  | 'steam'
+  | 'gift';
 
 /** 熱點特效（座標皆相對於熱點範圍） */
 export type HotspotEffect =
@@ -480,10 +482,44 @@ export const ROOM_HOTSPOTS: readonly RoomHotspotConfig[] = [
   }
 ];
 
-export function getRoomHotspots(room: RoomThemeId): RoomHotspotConfig[] {
-  return ROOM_HOTSPOTS.filter((h) => h.room === room);
+/** 聖誕樹熱點 ID（所有房間共用，每天只能領一次獎勵） */
+export const XMAS_TREE_HOTSPOT_ID = 'xmas_tree';
+/** 聖誕樹在背景圖邏輯座標中的寬高（隨背景縮放） */
+export const XMAS_TREE_SIZE = { w: 84, h: 118 };
+
+/** 節日活動期間額外出現的熱點（聖誕節：每間房間的聖誕樹） */
+export function getHolidayHotspot(room: RoomThemeId): RoomHotspotConfig | null {
+  if (getActiveHoliday() !== 'christmas') return null;
+  const cfg = getRoomThemeConfig(room);
+  return {
+    id: XMAS_TREE_HOTSPOT_ID,
+    room,
+    name: '聖誕樹',
+    x: cfg.xmasTreeX,
+    y: cfg.floorLineY - XMAS_TREE_SIZE.h / 2,
+    w: XMAS_TREE_SIZE.w,
+    h: XMAS_TREE_SIZE.h,
+    effects: [
+      { type: 'drop', pixel: 'gift' },
+      { type: 'particles', pixel: 'star', count: 5, motion: 'burst' }
+    ],
+    reaction: 'excited',
+    lines: [
+      '🎄 搖一搖聖誕樹，掉下一個小禮物！',
+      '🎁 樹下藏著一份小驚喜，狗狗興奮地跑過去！',
+      '✨ 聖誕樹的燈泡閃閃發亮，叮叮噹～'
+    ],
+    reward: { coins: 10, happiness: 5 }
+  };
 }
 
-export function getRoomHotspot(id: string): RoomHotspotConfig | undefined {
-  return ROOM_HOTSPOTS.find((h) => h.id === id);
+export function getRoomHotspots(room: RoomThemeId): RoomHotspotConfig[] {
+  const base = ROOM_HOTSPOTS.filter((h) => h.room === room);
+  const holiday = getHolidayHotspot(room);
+  return holiday ? [...base, holiday] : base;
+}
+
+/** 依 ID 取得熱點設定（節日熱點依房間動態產生，需傳入目前房間） */
+export function getRoomHotspot(id: string, room: RoomThemeId): RoomHotspotConfig | undefined {
+  return getRoomHotspots(room).find((h) => h.id === id);
 }

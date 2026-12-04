@@ -1,4 +1,5 @@
 import type { TimePeriod } from '../game/systems/DayNightSystem';
+import { getActiveHoliday, type HolidayId } from './holidays';
 
 /** 遭遇角色分類：狗狗 / 公園小生物 / 時段限定彩蛋 / 公園干擾物 */
 export type EncounterCategory = 'dog' | 'critter' | 'rare' | 'obstacle';
@@ -71,7 +72,12 @@ export interface EncounterConfig {
   penalty?: EncounterPenalty;
   /** 互動方式：tap（點擊）或 hold（按住 1s 或連點 3 下安撫） */
   interactionType: EncounterInteractionType;
+  /** 節日限定：只在該節日活動期間出現 */
+  holiday?: HolidayId;
 }
+
+/** 節日活動期間直接遇到節日限定角色的機率 */
+const HOLIDAY_ENCOUNTER_CHANCE = 0.3;
 
 /** 未遇過角色的圖鑑優先權重倍率 */
 export const UNSEEN_ENCOUNTER_WEIGHT_MULTIPLIER = 2.4;
@@ -114,10 +120,10 @@ export function resolveOutdoorTimePeriod(): TimePeriod {
 }
 
 /**
- * 完整 48 種公園散步隨機遭遇角色設定表
+ * 完整 50 種公園散步隨機遭遇角色設定表
  * - A. 24 種狗狗（dog）
  * - B. 12 種公園小生物（critter）
- * - C. 6 種時段限定彩蛋（rare）
+ * - C. 6 種時段限定彩蛋 + 2 種聖誕節限定彩蛋（rare）
  * - D. 6 種公園干擾物（obstacle）
  */
 export const ENCOUNTER_CONFIGS: readonly EncounterConfig[] = [
@@ -844,6 +850,44 @@ export const ENCOUNTER_CONFIGS: readonly EncounterConfig[] = [
     interactionType: 'tap'
   },
 
+  // ==================== C-2. 聖誕節限定彩蛋（12 月，category: 'rare'） ====================
+  {
+    id: 'special_snowman',
+    name: '圍巾小雪人',
+    category: 'rare',
+    spriteKey: 'enc_special_snowman',
+    timeOfDay: ['day', 'dusk', 'night'],
+    weight: 10,
+    displayHeight: 96,
+    placement: 'ground',
+    introBubble: '「嗨！要不要跟我一起堆雪球？⛄」',
+    successBubble: '「送你一顆亮晶晶的雪花！聖誕快樂！❄️」',
+    failBubble: '「雪人揮揮樹枝手，慢慢融化了…」',
+    introSound: 'clean',
+    successSound: 'happyBark',
+    rewards: { happiness: 20, coins: 20, health: 6 },
+    interactionType: 'tap',
+    holiday: 'christmas'
+  },
+  {
+    id: 'special_santa_puppy',
+    name: '聖誕帽小奶狗',
+    category: 'rare',
+    spriteKey: 'enc_special_santa_puppy',
+    timeOfDay: ['day', 'dusk', 'night'],
+    weight: 10,
+    displayHeight: 84,
+    placement: 'ground',
+    introBubble: '「汪！我是聖誕老公公的小助手！🎅」',
+    successBubble: '「叮叮噹～送你一袋聖誕金幣！🎁」',
+    failBubble: '「小奶狗趕著去送禮物，先走囉～」',
+    introSound: 'happyBark',
+    successSound: 'happyBark',
+    rewards: { happiness: 22, coins: 25 },
+    interactionType: 'tap',
+    holiday: 'christmas'
+  },
+
   // ==================== D. 6 種公園干擾物（category: 'obstacle'） ====================
   {
     id: 'hazard_grumpy_cat',
@@ -978,8 +1022,19 @@ export function pickRandomEncounter(
   period: TimePeriod,
   seenEncounters: ReadonlySet<string>
 ): EncounterConfig | null {
-  const periodPool = ENCOUNTER_CONFIGS.filter((item) => item.timeOfDay.includes(period));
+  const holiday = getActiveHoliday();
+  const periodPool = ENCOUNTER_CONFIGS.filter(
+    (item) => item.timeOfDay.includes(period) && (!item.holiday || item.holiday === holiday)
+  );
   if (periodPool.length === 0) return null;
+
+  // 節日活動期間：30% 機率直接遇到節日限定角色（沒遇過的優先）
+  const holidayPool = periodPool.filter((item) => item.holiday);
+  if (holidayPool.length > 0 && Math.random() < HOLIDAY_ENCOUNTER_CHANCE) {
+    return weightedPick(holidayPool, (item) =>
+      seenEncounters.has(item.id) ? item.weight : item.weight * UNSEEN_ENCOUNTER_WEIGHT_MULTIPLIER
+    );
+  }
 
   // 定義各時段的分組權重
   type Bucket = { categories: EncounterCategory[]; ratio: number };

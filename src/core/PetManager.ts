@@ -22,6 +22,7 @@ import type {
 } from '../types/pet';
 import { StorageService } from './StorageService';
 import { getRoomHotspot } from '../data/roomHotspots';
+import { isChristmasGiftDay } from '../data/holidays';
 import { getOutfitConfig, isOutfitId, OUTFIT_CONFIGS, type OutfitId } from '../data/outfits';
 import {
   getRoomThemeConfig,
@@ -48,6 +49,10 @@ const ROBOT_CLEAN_DELAY_MS = 10 * 60 * 1000;
 /** 自動掃地機器人每次充電費用與可用次數 */
 export const ROBOT_RECHARGE_COST = 10;
 export const ROBOT_MAX_CHARGES = 3;
+
+/** 🎁 聖誕禮物內容 */
+const CHRISTMAS_GIFT_COINS = 50;
+const CHRISTMAS_GIFT_HAPPINESS = 15;
 
 /** 才藝名稱（飄字與訊息用） */
 const SKILL_NAMES: Record<SkillId, string> = {
@@ -204,7 +209,8 @@ export class PetManager {
       bubblePlaysDate: '',
       bubblePlaysToday: 0,
       hotspotRewardDate: '',
-      hotspotClaimed: []
+      hotspotClaimed: [],
+      christmasGiftDates: []
     };
   }
 
@@ -375,6 +381,9 @@ export class PetManager {
         hotspotRewardDate: typeof raw.hotspotRewardDate === 'string' ? raw.hotspotRewardDate : '',
         hotspotClaimed: Array.isArray(raw.hotspotClaimed)
           ? raw.hotspotClaimed.filter((id): id is string => typeof id === 'string')
+          : [],
+        christmasGiftDates: Array.isArray(raw.christmasGiftDates)
+          ? raw.christmasGiftDates.filter((d): d is string => typeof d === 'string')
           : []
       };
 
@@ -1127,6 +1136,33 @@ export class PetManager {
     };
   }
 
+  /** 🎁 今天是否還有聖誕禮物可以打開（12/24、12/25 各一份） */
+  canClaimChristmasGift(): boolean {
+    return isChristmasGiftDay() && !this.state.christmasGiftDates.includes(this.getTodayKey());
+  }
+
+  /** 🎁 打開狗狗叼來的聖誕禮物：金幣 + 幸運扭蛋禮盒 + 心情 */
+  claimChristmasGift(): ActionResult {
+    if (!this.canClaimChristmasGift()) {
+      return { success: false, message: '' };
+    }
+    this.state.christmasGiftDates.push(this.getTodayKey());
+    this.state.coins += CHRISTMAS_GIFT_COINS;
+    this.state.inventory.luckyBox += 1;
+    this.state.happiness = this.clamp(this.state.happiness + CHRISTMAS_GIFT_HAPPINESS);
+    void this.save();
+    this.notify();
+    const isEve = new Date().getDate() === 24;
+    return {
+      success: true,
+      floatingTexts: [
+        { text: `+${CHRISTMAS_GIFT_COINS} 🪙`, tone: 'coin' },
+        { text: `+${CHRISTMAS_GIFT_HAPPINESS} 心情`, tone: 'good' }
+      ],
+      message: `🎁 ${isEve ? '平安夜' : '聖誕快樂'}！禮物裡有 ${CHRISTMAS_GIFT_COINS} 🪙 和 1 個幸運扭蛋禮盒（已放進背包）`
+    };
+  }
+
   /** 🏠 房間互動熱點今日是否還能領獎 */
   isHotspotRewardAvailable(hotspotId: string): boolean {
     if (this.state.hotspotRewardDate !== this.getTodayKey()) return true;
@@ -1135,7 +1171,7 @@ export class PetManager {
 
   /** 🏠 點擊房間互動熱點：每個熱點每天第一次點擊領取小獎勵 */
   claimRoomHotspot(hotspotId: string): ActionResult {
-    const hotspot = getRoomHotspot(hotspotId);
+    const hotspot = getRoomHotspot(hotspotId, this.state.currentRoom);
     if (!hotspot || hotspot.room !== this.state.currentRoom) {
       return { success: false, message: '' };
     }

@@ -9,6 +9,12 @@ import { registerTransparentSpriteSheet } from '../../utils/SpriteProcessor';
 import { finalizeOutfitSheets, preloadOutfitSheets } from '../../managers/OutfitManager';
 import { ROOM_THEMES } from '../../data/rooms';
 
+/** 節日活動貼圖 [key, 路徑] */
+const HOLIDAY_TEXTURES: ReadonlyArray<[string, string]> = [
+  ['xmas_tree', 'assets/holiday/christmas_tree.png'],
+  ['xmas_gift', 'assets/holiday/gift_box.png']
+];
+
 /**
  * 預載場景：
  * 1. 載入 pet_sheet.png 與 items_sheet.png
@@ -72,6 +78,11 @@ export class PreloadScene extends Phaser.Scene {
       if (room.textureKey && room.assetPath) {
         this.load.image(room.textureKey, room.assetPath);
       }
+    }
+
+    // 節日活動素材（聖誕樹與聖誕禮物，見 scripts/process_christmas.py）
+    for (const [key, path] of HOLIDAY_TEXTURES) {
+      this.load.image(key, path);
     }
   }
 
@@ -137,6 +148,11 @@ export class PreloadScene extends Phaser.Scene {
     for (const room of ROOM_THEMES) {
       if (room.textureKey && this.textures.exists(room.textureKey)) {
         this.textures.get(room.textureKey).setFilter(Phaser.Textures.FilterMode.NEAREST);
+      }
+    }
+    for (const [key] of HOLIDAY_TEXTURES) {
+      if (this.textures.exists(key)) {
+        this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
       }
     }
 

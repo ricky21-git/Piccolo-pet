@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import {
   getRoomHotspots,
+  XMAS_TREE_HOTSPOT_ID,
   type HotspotEffect,
   type HotspotPeriod,
   type HotspotPixelId,
@@ -90,7 +91,8 @@ const PIXEL_ART: Record<HotspotPixelId, string[]> = {
   coconut: ['.nNn.', 'nNnNn', 'NnNnN', 'nNnNn', '.nNn.'],
   fish: ['.ooo..O', 'okoooOO', 'oooooO.', '.OOO..O'],
   confetti: ['ww', 'ww'],
-  steam: ['.w..', 'w...', '.w..', '..w.', '.w..', 'w...']
+  steam: ['.w..', 'w...', '.w..', '..w.', '.w..', 'w...'],
+  gift: ['.g..g.', '..gg..', 'rrgGrr', 'rrgGrr', 'RRgGRR', 'RRgGRR']
 };
 
 const CONFETTI_TINTS = [0xe25450, 0x3c9ee8, 0xffb52e, 0x6cbf45, 0xff9ec0];
@@ -193,9 +195,10 @@ export class RoomHotspotSystem {
       const center = this.dayNight.roomToWorld(config.x, config.y);
       const bounds: HotspotBounds = { x: center.x, y: center.y, w: config.w * scale, h: config.h * scale };
 
+      // 節日熱點（聖誕樹）疊在一般家具前面，重疊時優先點到
       const zone = this.scene.add
         .zone(bounds.x, bounds.y, bounds.w, bounds.h)
-        .setDepth(ZONE_DEPTH)
+        .setDepth(config.id === XMAS_TREE_HOTSPOT_ID ? ZONE_DEPTH + 1 : ZONE_DEPTH)
         .setInteractive({ useHandCursor: true });
       zone.on('pointerdown', () => this.handleZoneTap(config, bounds));
 

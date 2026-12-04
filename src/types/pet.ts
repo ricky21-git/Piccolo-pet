@@ -235,6 +235,8 @@ export interface PetState {
   hotspotRewardDate: string;
   /** 今日已領過獎勵的房間熱點 ID */
   hotspotClaimed: string[];
+  /** 已打開聖誕禮物的日期 (YYYY-MM-DD)，平安夜與聖誕節各一份 */
+  christmasGiftDates: string[];
 }
 
 /** 別名：方便與 PetData 命名對齊 */

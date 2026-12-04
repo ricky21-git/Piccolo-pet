@@ -30,6 +30,7 @@ import {
   RUN_PERK_INFO
 } from '../data/runBuddies';
 import { getRoomThemeConfig, ROOM_THEMES, type RoomThemeId } from '../data/rooms';
+import { HOLIDAYS } from '../data/holidays';
 import {
   getOutfitAssetUrl,
   getOutfitConfig,
@@ -1938,9 +1939,12 @@ export class UIController {
       const cards = items
         .map((item) => {
           const unlocked = seenSet.has(item.id);
-          const timeTags = item.timeOfDay
-            .map((t) => `<span class="codex-time-tag">${periodLabels[t]}</span>`)
-            .join('');
+          // 節日限定角色改顯示活動期間（例如「🎄 12 月限定」）
+          const timeTags = item.holiday
+            ? `<span class="codex-time-tag">${HOLIDAYS[item.holiday].emoji} ${HOLIDAYS[item.holiday].periodText}</span>`
+            : item.timeOfDay
+                .map((t) => `<span class="codex-time-tag">${periodLabels[t]}</span>`)
+                .join('');
           const cardClasses = [
             'codex-card',
             unlocked ? '' : 'is-locked',
