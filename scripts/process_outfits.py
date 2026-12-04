@@ -1,5 +1,5 @@
 """
-一次性服裝圖處理腳本：raw_outfits/ 10 張穿衣羅威納全姿勢圖 → public/assets/outfits/
+一次性服裝圖處理腳本：raw_outfits/ 11 張穿衣羅威納全姿勢圖 → public/assets/outfits/
 
 每張原始圖是「穿好衣服的整隻狗」重繪版，共 12 個姿勢，依閱讀順序（由上而下、由左而右）
 對應原本的寵物影格：
@@ -54,6 +54,8 @@ OUTFITS = [
     ("tartan", "Gemini_Generated_Image_qkncr0qkncr0qknc.jpg"),
     ("space", "Gemini_Generated_Image_d8znh1d8znh1d8zn (1).jpg"),
     ("royal", "Gemini_Generated_Image_d8znh1d8znh1d8zn.jpg"),
+    # 聖誕帽：由 Gemini（Antigravity）依 12 姿勢參考圖重繪，原圖 848x1264 以 NEAREST 放大 2 倍
+    ("santa", "santa.png"),
 ]
 
 # 偵測順序 → 全域姿勢索引（0~7 = pet_sheet，8~11 = pet_extra_sheet；None = 略過重複圖）

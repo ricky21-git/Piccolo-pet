@@ -4,12 +4,12 @@
 export const OUTFIT_SHEET_LAYOUT = {
   "main": {
     "frameWidth": 204,
-    "frameHeight": 147,
+    "frameHeight": 161,
     "bottomPad": 8
   },
   "extra": {
-    "frameWidth": 265,
-    "frameHeight": 210,
+    "frameWidth": 276,
+    "frameHeight": 235,
     "bottomPad": 21
   }
 } as const;

@@ -22,7 +22,7 @@ import type {
 } from '../types/pet';
 import { StorageService } from './StorageService';
 import { getRoomHotspot } from '../data/roomHotspots';
-import { isChristmasGiftDay } from '../data/holidays';
+import { getActiveHoliday, isChristmasGiftDay } from '../data/holidays';
 import { getOutfitConfig, isOutfitId, OUTFIT_CONFIGS, type OutfitId } from '../data/outfits';
 import {
   getRoomThemeConfig,
@@ -769,6 +769,9 @@ export class PetManager {
     const outfit = getOutfitConfig(id);
     if (this.isOutfitUnlocked(id)) {
       return { success: false, message: `「${outfit.name}」已經在衣櫃裡囉！` };
+    }
+    if (outfit.holiday && outfit.holiday !== getActiveHoliday()) {
+      return { success: false, message: `「${outfit.name}」是節日限定服裝，活動期間才買得到喔！` };
     }
     if (this.state.coins < outfit.price) {
       return {

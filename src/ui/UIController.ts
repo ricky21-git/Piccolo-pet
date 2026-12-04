@@ -30,7 +30,7 @@ import {
   RUN_PERK_INFO
 } from '../data/runBuddies';
 import { getRoomThemeConfig, ROOM_THEMES, type RoomThemeId } from '../data/rooms';
-import { HOLIDAYS } from '../data/holidays';
+import { getActiveHoliday, HOLIDAYS } from '../data/holidays';
 import {
   getOutfitAssetUrl,
   getOutfitConfig,
@@ -941,7 +941,11 @@ export class UIController {
   private renderOutfitShop(justBought?: OutfitId): void {
     const state = this.petManager.getState();
     const unlocked = new Set(state.unlockedOutfits);
-    this.outfitShopPanelEl.innerHTML = OUTFIT_CONFIGS.filter((o) => o.id !== 'none')
+    const holiday = getActiveHoliday();
+    // 節日限定服裝只在活動期間上架；已經擁有的照樣顯示，方便穿上
+    this.outfitShopPanelEl.innerHTML = OUTFIT_CONFIGS.filter(
+      (o) => o.id !== 'none' && (!o.holiday || o.holiday === holiday || unlocked.has(o.id))
+    )
       .map((o) => {
         const owned = unlocked.has(o.id);
         const wearing = state.currentOutfit === o.id;
@@ -961,7 +965,7 @@ export class UIController {
             <div class="shop-item-info">
               <div class="shop-item-name">${o.icon} ${o.name}</div>
               <div class="shop-item-desc">${o.description}</div>
-              <div class="outfit-price-tag">${OUTFIT_CATEGORY_LABELS[o.category]}${owned ? '・已擁有' : ''}</div>
+              <div class="outfit-price-tag">${OUTFIT_CATEGORY_LABELS[o.category]}${o.holiday ? `・${HOLIDAYS[o.holiday].emoji} ${HOLIDAYS[o.holiday].periodText}` : ''}${owned ? '・已擁有' : ''}</div>
             </div>
             ${button}
           </div>

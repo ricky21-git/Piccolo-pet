@@ -1,3 +1,4 @@
+import type { HolidayId } from './holidays';
 import { OUTFIT_MISSING_FRAMES } from './outfitSheetLayout';
 
 /** 服裝 ID（'none' = 脫掉、原本造型） */
@@ -12,7 +13,8 @@ export type OutfitId =
   | 'dino'
   | 'tartan'
   | 'space'
-  | 'royal';
+  | 'royal'
+  | 'santa';
 
 /** 服裝分類（商店 / 衣櫃標籤用） */
 export type OutfitCategory = 'basic' | 'daily' | 'sport' | 'cosplay' | 'luxury';
@@ -31,6 +33,8 @@ export interface OutfitConfig {
   icon: string;
   /** Phaser 材質 key（'none' 為 null） */
   textureKey: { main: string; extra: string } | null;
+  /** 節日限定：只在該節日活動期間上架（買了之後一直留在衣櫃） */
+  holiday?: HolidayId;
 }
 
 export const OUTFIT_CATEGORY_LABELS: Record<OutfitCategory, string> = {
@@ -45,7 +49,7 @@ function textureKeys(id: OutfitId): { main: string; extra: string } {
   return { main: `outfit_${id}_main`, extra: `outfit_${id}_extra` };
 }
 
-/** 11 筆服裝選項（含 'none' 原本造型），價格對齊現有金幣經濟（小遊戲一局約 50~150 🪙） */
+/** 12 筆服裝選項（含 'none' 原本造型與 12 月限定聖誕帽），價格對齊現有金幣經濟（小遊戲一局約 50~150 🪙） */
 export const OUTFIT_CONFIGS: readonly OutfitConfig[] = [
   {
     id: 'none',
@@ -145,6 +149,16 @@ export const OUTFIT_CONFIGS: readonly OutfitConfig[] = [
     category: 'luxury',
     icon: '👑',
     textureKey: textureKeys('royal')
+  },
+  {
+    id: 'santa',
+    name: '聖誕帽小紅領',
+    description: '毛球聖誕帽配白毛邊小紅領，叮叮噹聖誕限定',
+    price: 120,
+    category: 'cosplay',
+    icon: '🎅',
+    textureKey: textureKeys('santa'),
+    holiday: 'christmas'
   }
 ];
 
