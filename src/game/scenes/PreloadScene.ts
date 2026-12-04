@@ -15,6 +15,9 @@ const HOLIDAY_TEXTURES: ReadonlyArray<[string, string]> = [
   ['xmas_gift', 'assets/holiday/gift_box.png']
 ];
 
+/** 房間丟玩具追逐用的玩具貼圖 [key, 路徑]（見 scripts/process_toys.py） */
+const TOY_TEXTURES: ReadonlyArray<[string, string]> = [['toy_squeaky_bone', 'assets/toys/squeaky_bone.png']];
+
 /**
  * 預載場景：
  * 1. 載入 pet_sheet.png 與 items_sheet.png
@@ -81,7 +84,7 @@ export class PreloadScene extends Phaser.Scene {
     }
 
     // 節日活動素材（聖誕樹與聖誕禮物，見 scripts/process_christmas.py）
-    for (const [key, path] of HOLIDAY_TEXTURES) {
+    for (const [key, path] of [...HOLIDAY_TEXTURES, ...TOY_TEXTURES]) {
       this.load.image(key, path);
     }
   }
@@ -150,7 +153,7 @@ export class PreloadScene extends Phaser.Scene {
         this.textures.get(room.textureKey).setFilter(Phaser.Textures.FilterMode.NEAREST);
       }
     }
-    for (const [key] of HOLIDAY_TEXTURES) {
+    for (const [key] of [...HOLIDAY_TEXTURES, ...TOY_TEXTURES]) {
       if (this.textures.exists(key)) {
         this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
       }

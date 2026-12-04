@@ -237,7 +237,14 @@ export interface PetState {
   hotspotClaimed: string[];
   /** 已打開聖誕禮物的日期 (YYYY-MM-DD)，平安夜與聖誕節各一份 */
   christmasGiftDates: string[];
+  /** 丟玩具追逐計數所屬日期 (YYYY-MM-DD) */
+  fetchDate: string;
+  /** 今日狗狗已叼回玩具的次數（前幾次有金幣獎勵） */
+  fetchCountToday: number;
 }
+
+/** 房間丟玩具追逐使用的玩具：一般網球 / 啾啾骨頭 / 傳說彈力黃金球 */
+export type FetchToyId = 'tennis' | 'squeaky' | 'golden';
 
 /** 別名：方便與 PetData 命名對齊 */
 export type PetData = PetState;

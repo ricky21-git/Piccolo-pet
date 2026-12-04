@@ -14,10 +14,19 @@ import { bindResponsiveCamera, GAME_HEIGHT, GAME_WIDTH, showSceneFloatingText } 
 import { DayNightSystem, type TimePeriod } from '../systems/DayNightSystem';
 import { RoomHotspotSystem, type HotspotBounds } from '../systems/RoomHotspotSystem';
 import { HolidayDecorSystem } from '../systems/HolidayDecorSystem';
+import { FetchToy } from '../systems/FetchToySystem';
 import type { RoomHotspotConfig } from '../../data/roomHotspots';
 import { getRoomThemeConfig, type RoomThemeId } from '../../data/rooms';
 import { getMiniGameConfig, isMiniGameId, type MiniGameId } from '../../data/miniGames';
 
+/** 丟玩具：滑動距離至少幾像素、多久內放開才算丟出 */
+const FETCH_MIN_SWIPE = 40;
+const FETCH_MAX_SWIPE_MS = 700;
+/** 從沒玩過丟玩具時，進房間多久後提示玩法 */
+const FETCH_HINT_DELAY_MS = 15000;
+/** 狗狗嘴巴相對腳底中心的位置（佔顯示寬 / 高的比例） */
+const FETCH_MOUTH_X = 0.16;
+const FETCH_MOUTH_Y = 0.66;
 /** 狗狗腳底與牆地交界線至少保持的距離（背景圖邏輯座標），避免看起來站在牆上 */
 const FLOOR_FEET_MARGIN = 12;
 /** 狗狗可走範圍下緣與畫面底部保留的距離 */
@@ -143,6 +152,13 @@ export class RoomScene extends Phaser.Scene {
   private isHotspotReacting = false;
   private hotspotReactTimer?: Phaser.Time.TimerEvent;
 
+  // 🎾 丟玩具追逐：在房間空白處滑動丟出玩具，狗狗跑去叼回來
+  private isFetching = false;
+  private fetchToy?: FetchToy;
+  private fetchSwipe?: { x: number; y: number; time: number };
+  private fetchSafetyTimer?: Phaser.Time.TimerEvent;
+  private fetchRefusalToastAt = 0;
+
   // 🎁 聖誕禮物（12/24、12/25 狗狗叼來一份禮物）
   private christmasGift?: Phaser.GameObjects.Image;
   private christmasGiftTimer?: Phaser.Time.TimerEvent;
@@ -241,6 +257,13 @@ export class RoomScene extends Phaser.Scene {
 
     this.maybeLaunchDevMiniGame();
 
+    // 還沒玩過丟玩具的話，進房間一陣子後提示一次玩法
+    this.time.delayedCall(FETCH_HINT_DELAY_MS, () => {
+      const state = this.petManager?.getState();
+      if (!state || state.fetchDate || state.isSleeping || this.isFetching) return;
+      this.onToast?.('💡 在房間空白處用手指快速滑一下，可以丟玩具給狗狗追喔 🎾');
+    });
+
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.soundManager?.stopSnoreLoop();
       this.cleanupAllTimers();
@@ -264,6 +287,7 @@ export class RoomScene extends Phaser.Scene {
     this.syncBedAnchor();
     this.syncFloorBounds();
     this.holidayDecor?.update();
+    this.fetchToy?.update();
     if (this.hotspotSystem && this.petManager) {
       const state = this.petManager.getState();
       this.hotspotSystem.update(!state.isSleeping && !this.isBathingMode);
@@ -289,6 +313,9 @@ export class RoomScene extends Phaser.Scene {
     this.isHoldPetting = false;
     this.isWalkingToBed = false;
     this.isHotspotReacting = false;
+    this.isFetching = false;
+    this.fetchToy = undefined;
+    this.fetchSwipe = undefined;
     this.christmasGift = undefined;
     this.floorBoundsKey = '';
     this.thoughtType = 'none';
@@ -315,6 +342,9 @@ export class RoomScene extends Phaser.Scene {
     this.nightWhisperTimer?.remove();
     this.hotspotReactTimer?.remove();
     this.christmasGiftTimer?.remove();
+    this.fetchSafetyTimer?.remove();
+    this.fetchToy?.destroy();
+    this.fetchToy = undefined;
     this.thoughtHappyTimer?.remove();
     this.thoughtBlinkTween?.stop();
     this.castleSparkleTimer?.remove();
@@ -748,7 +778,7 @@ export class RoomScene extends Phaser.Scene {
         this.lastScrubY = pointer.worldY;
         return;
       }
-      if (this.isPlayingAction || this.isPoopSequence) return;
+      if (this.isPlayingAction || this.isPoopSequence || this.isFetching) return;
 
       this.isPointerOnPet = true;
       this.isHoldPetting = false;
@@ -777,6 +807,11 @@ export class RoomScene extends Phaser.Scene {
         this.lastScrubX = pointer.worldX;
         this.lastScrubY = pointer.worldY;
       }
+      // 在空白處按下：可能是要滑動丟玩具
+      this.fetchSwipe =
+        currentlyOver.length === 0 && !this.isBathingMode
+          ? { x: pointer.worldX, y: pointer.worldY, time: this.time.now }
+          : undefined;
     });
 
     this.input.on('pointermove', (pointer: Phaser.Input.Pointer) => {
@@ -801,8 +836,14 @@ export class RoomScene extends Phaser.Scene {
       }
     };
 
-    this.input.on('pointerup', onRelease);
-    this.input.on('pointerupoutside', onRelease);
+    this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
+      onRelease();
+      this.handleFetchSwipeRelease(pointer);
+    });
+    this.input.on('pointerupoutside', (pointer: Phaser.Input.Pointer) => {
+      onRelease();
+      this.handleFetchSwipeRelease(pointer);
+    });
   }
 
   /** 開始按住撫摸（按住超過 1.5 秒切換翻肚肚撒嬌 Frame 1；孤單時啟動 3 秒安撫進度條） */
@@ -973,7 +1014,8 @@ export class RoomScene extends Phaser.Scene {
       !this.isBathingMode &&
       !this.isHoldPetting &&
       !this.isWalkingToBed &&
-      !this.isHotspotReacting
+      !this.isHotspotReacting &&
+      !this.isFetching
     );
   }
 
@@ -1063,9 +1105,14 @@ export class RoomScene extends Phaser.Scene {
   }
 
   /** 讓狗狗平滑走到目標座標：往牆壁後方走時切換背影搖尾巴 (pet_extra Frame 2)，戴墨鏡時用墨鏡造型 */
-  private walkTo(targetX: number, targetY: number, onArrive?: () => void): void {
+  private walkTo(
+    targetX: number,
+    targetY: number,
+    onArrive?: () => void,
+    opts: { msPerPx?: number; frame?: number; allowBackView?: boolean } = {}
+  ): void {
     this.stopAllPetTweens();
-    const walkingAway = targetY < this.petSprite.y - 10;
+    const walkingAway = (opts.allowBackView ?? true) && targetY < this.petSprite.y - 10;
     const wearShades = this.petManager.getState().sunglassesMode;
 
     if (walkingAway) {
@@ -1075,12 +1122,13 @@ export class RoomScene extends Phaser.Scene {
       this.setPetVisual('pet_extra', 3); // 酷炫墨鏡造型（原圖面朝左）
       this.petSprite.setFlipX(targetX > this.petSprite.x);
     } else {
-      this.setPetVisual('pet', 3); // 一般走路幀
+      this.setPetVisual('pet', opts.frame ?? 3); // 一般走路幀（可指定：追玩具吐舌、叼玩具閉嘴）
       this.petSprite.setFlipX(targetX < this.petSprite.x);
     }
 
     const dist = Math.hypot(targetX - this.petSprite.x, targetY - this.petSprite.y);
-    const duration = Math.max(550, Math.min(2200, Math.round(dist * 11)));
+    const msPerPx = opts.msPerPx ?? 11;
+    const duration = Math.max(msPerPx < 11 ? 300 : 550, Math.min(2200, Math.round(dist * msPerPx)));
 
     // 走路輕快小跳動
     this.walkHopTween = this.tweens.add({
@@ -1453,6 +1501,10 @@ export class RoomScene extends Phaser.Scene {
     this.syncRobotVacuum(state);
     this.syncThoughtBubble(state);
 
+    if (this.isFetching && (mood !== 'normal' || state.isLonely)) {
+      this.cancelFetch();
+    }
+
     if (mood !== 'normal') {
       this.clearAttentionBubble();
       if (mood === 'sleeping') {
@@ -1467,6 +1519,7 @@ export class RoomScene extends Phaser.Scene {
       !this.isBathingMode &&
       !this.isHoldPetting &&
       !this.isWalkingToBed &&
+      !this.isFetching &&
       !this.walkTween
     ) {
       // 剛開啟網頁時若原本就是睡眠狀態，直接讓狗狗睡在小窩上
@@ -1668,6 +1721,8 @@ export class RoomScene extends Phaser.Scene {
   // ==================== 互動觸發與特效演出 ====================
 
   private handleExternalAction(action: PetActionType): void {
+    // 任何照顧動作都會打斷丟玩具追逐
+    this.cancelFetch();
     if (action === 'sleep') {
       this.exitBathMode(false);
       this.stopHoldPetting();
@@ -1893,6 +1948,7 @@ export class RoomScene extends Phaser.Scene {
       !this.isBathingMode &&
       !this.isHoldPetting &&
       !this.isWalkingToBed &&
+      !this.isFetching &&
       !this.petManager.getState().isLonely;
     if (!canReact) return;
 
@@ -1972,6 +2028,261 @@ export class RoomScene extends Phaser.Scene {
       this.applyMoodAnimation('normal', false);
     }
     this.scheduleNextWander();
+  }
+
+  // ==================== 🎾 丟玩具追逐 ====================
+
+  /** 空白處快速滑動放開 → 往滑動方向丟出玩具 */
+  private handleFetchSwipeRelease(pointer: Phaser.Input.Pointer): void {
+    const swipe = this.fetchSwipe;
+    this.fetchSwipe = undefined;
+    if (!swipe) return;
+    const dx = pointer.worldX - swipe.x;
+    const dy = pointer.worldY - swipe.y;
+    const len = Math.hypot(dx, dy);
+    if (len < FETCH_MIN_SWIPE || this.time.now - swipe.time > FETCH_MAX_SWIPE_MS) return;
+    // 滑動不是雙擊：避免緊接著的點擊誤觸甩毛彩蛋
+    this.lastBgTapTime = 0;
+    this.throwFetchToy(pointer.worldX, pointer.worldY, dx / len, dy / len, len);
+  }
+
+  private throwFetchToy(sx: number, sy: number, dirX: number, dirY: number, swipeLen: number): void {
+    if (this.isFetching || this.isBathingMode || this.isPlayingAction || this.isPoopSequence) return;
+    if (this.isWalkingToBed || this.isHoldPetting) return;
+
+    const refusal =
+      (this.isNightWhisperActive ? '狗狗半夜想撒嬌，先摸摸牠的頭吧 🌙' : null) ??
+      this.petManager.getFetchRefusal() ??
+      (this.currentMood !== 'normal' ? '狗狗現在沒力氣追玩具，先照顧一下牠吧！' : null);
+    if (refusal) {
+      // 連續亂滑不要一直跳訊息
+      if (this.time.now - this.fetchRefusalToastAt > 2500) {
+        this.fetchRefusalToastAt = this.time.now;
+        this.onToast?.(refusal);
+      }
+      return;
+    }
+
+    // 打斷閒晃、撒嬌、看家具等次要行為
+    this.finishHotspotReaction();
+    this.wanderTimer?.remove();
+    this.clearAttentionBubble();
+    this.isFetching = true;
+    this.resetFetchSafetyTimer();
+
+    const bounds = this.getFetchToyBounds();
+    const startGroundY = Phaser.Math.Clamp(sy, bounds.minY, bounds.maxY);
+    const throwLen = Phaser.Math.Clamp(swipeLen * 1.7, 90, 250);
+    // 往上滑 = 往房間深處丟（透視縮短），往下滑 = 往前丟
+    const landing = {
+      x: Phaser.Math.Clamp(sx + dirX * throwLen, bounds.minX, bounds.maxX),
+      y: Phaser.Math.Clamp(startGroundY + dirY * throwLen * 0.5, bounds.minY, bounds.maxY)
+    };
+
+    const toy = new FetchToy(this, this.petManager.getFetchToy(), { x: sx, y: sy });
+    this.fetchToy = toy;
+    this.soundManager?.playPop(toy.toyId === 'golden');
+
+    // 狗狗看向玩具、興奮地準備衝
+    this.stopAllPetTweens();
+    this.setFetchPose(1);
+    this.petSprite.setFlipX(this.isFacingRightFlip(landing.x >= this.petSprite.x));
+    this.soundManager?.playBark();
+
+    toy.throwTo(startGroundY, landing, bounds, () => {
+      if (!this.isFetching || this.fetchToy !== toy) return;
+      if (toy.toyId === 'squeaky') this.soundManager?.playSqueak();
+      this.runToFetchToy(toy);
+    });
+  }
+
+  /** 狗狗衝到玩具旁邊（嘴巴對準玩具）叼起來 */
+  private runToFetchToy(toy: FetchToy): void {
+    this.resetFetchSafetyTimer();
+    const p = toy.position;
+    const mouth = this.getMouthOffset();
+    const minX = Math.max(this.walkMinX, this.bedX + 92);
+    // 從狗狗目前所在那一側接近玩具；那一側空間不夠時換邊
+    let facingRight = p.x >= this.petSprite.x;
+    let dogX = p.x - (facingRight ? mouth.x : -mouth.x);
+    if (dogX < minX || dogX > this.walkMaxX) {
+      facingRight = !facingRight;
+      dogX = p.x - (facingRight ? mouth.x : -mouth.x);
+    }
+    dogX = Phaser.Math.Clamp(dogX, minX, this.walkMaxX);
+    const dogY = Phaser.Math.Clamp(p.y + 2, this.walkMinY, this.walkMaxY);
+
+    this.walkTo(
+      dogX,
+      dogY,
+      () => {
+        if (!this.isFetching || this.fetchToy !== toy) return;
+        this.setFetchPose(0);
+        this.petSprite.setFlipX(this.isFacingRightFlip(facingRight));
+        // 低頭叼起
+        this.tweens.add({
+          targets: this.petSprite,
+          angle: facingRight ? 6 : -6,
+          duration: 120,
+          yoyo: true,
+          onComplete: () => this.petSprite.setAngle(0)
+        });
+        if (toy.toyId === 'squeaky') this.soundManager?.playSqueak();
+        toy.pickUp(
+          () => this.getMouthWorld(),
+          () => {
+            if (!this.isFetching || this.fetchToy !== toy) return;
+            this.time.delayedCall(220, () => this.carryFetchToyBack(toy));
+          }
+        );
+      },
+      { msPerPx: 4.2, frame: 1 }
+    );
+  }
+
+  /** 叼著玩具跑回主人面前放下，領取獎勵 */
+  private carryFetchToyBack(toy: FetchToy): void {
+    if (!this.isFetching || this.fetchToy !== toy) return;
+    this.resetFetchSafetyTimer();
+    const targetX = Phaser.Math.Clamp(
+      this.basePetX + Phaser.Math.Between(-30, 30),
+      Math.max(this.walkMinX, this.bedX + 92),
+      this.walkMaxX
+    );
+    // 叼著玩具時不轉成背影（背影看不到嘴巴）
+    this.walkTo(
+      targetX,
+      this.frontPetY,
+      () => {
+        if (!this.isFetching || this.fetchToy !== toy) return;
+        const facingRight = this.isPetFacingRight();
+        this.setFetchPose(0);
+        this.petSprite.setFlipX(this.isFacingRightFlip(facingRight));
+        const mouth = this.getMouthWorld();
+        const bounds = this.getFetchToyBounds();
+        const dropX = Phaser.Math.Clamp(mouth.x + (facingRight ? 10 : -10), bounds.minX, bounds.maxX);
+        toy.drop({ x: dropX, y: this.petSprite.y + 6 }, () => {
+          if (!this.isFetching || this.fetchToy !== toy) return;
+          if (toy.toyId === 'squeaky') this.soundManager?.playSqueak();
+          this.celebrateFetch(toy);
+        });
+      },
+      { msPerPx: 6, frame: 0, allowBackView: false }
+    );
+  }
+
+  private celebrateFetch(toy: FetchToy): void {
+    const res = this.petManager.claimFetch();
+    if (!res.success) {
+      this.onToast?.(res.message);
+      this.endFetch();
+      return;
+    }
+    this.setFetchPose(1);
+    this.soundManager?.playHappyBark();
+    this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 106, toy.toyId === 'golden' ? 5 : 3);
+    (res.floatingTexts ?? []).forEach((ft, i) =>
+      this.time.delayedCall(i * 180, () =>
+        showSceneFloatingText(this, this.petSprite.x, this.petSprite.y - 120 - i * 4, ft.text, ft.tone)
+      )
+    );
+    if (res.message) this.onToast?.(res.message);
+    // 開心跳兩下，搖頭晃腦
+    this.tweens.add({
+      targets: this.petSprite,
+      y: this.petSprite.y - 12,
+      duration: 140,
+      yoyo: true,
+      repeat: 1,
+      ease: 'Quad.easeOut'
+    });
+    toy.fadeOut(1300);
+    this.fetchSafetyTimer?.remove();
+    this.fetchSafetyTimer = this.time.delayedCall(1100, () => this.endFetch());
+  }
+
+  /** 正常結束：回到待機並恢復閒晃 */
+  private endFetch(): void {
+    if (!this.isFetching) return;
+    this.isFetching = false;
+    this.fetchSafetyTimer?.remove();
+    this.fetchSafetyTimer = undefined;
+    if (this.fetchToy?.active) this.fetchToy.fadeOut();
+    this.fetchToy = undefined;
+    if (this.currentMood === 'normal' && !this.isPlayingAction && !this.isBathingMode && !this.isWalkingToBed) {
+      this.petSprite.setAngle(0);
+      this.applyMoodAnimation(this.currentMood, false);
+    }
+    this.scheduleNextWander(3500);
+  }
+
+  /** 被其他動作打斷：玩具直接消失，不給獎勵 */
+  private cancelFetch(): void {
+    if (!this.isFetching && !this.fetchToy) return;
+    this.isFetching = false;
+    this.fetchSafetyTimer?.remove();
+    this.fetchSafetyTimer = undefined;
+    this.fetchToy?.fadeOut();
+    this.fetchToy = undefined;
+    this.walkTween?.stop();
+    this.walkTween = undefined;
+    this.walkHopTween?.stop();
+    this.walkHopTween = undefined;
+    this.petSprite.setAngle(0);
+  }
+
+  /** 保險：任何一段卡住超過 6 秒就結束追逐 */
+  private resetFetchSafetyTimer(): void {
+    this.fetchSafetyTimer?.remove();
+    this.fetchSafetyTimer = this.time.delayedCall(6000, () => this.endFetch());
+  }
+
+  /** 玩具可落地的範圍：狗狗走得到、且不會掉進左側小窩 */
+  private getFetchToyBounds(): { minX: number; maxX: number; minY: number; maxY: number } {
+    return {
+      minX: this.bedX + 110,
+      maxX: this.walkMaxX + 24,
+      minY: this.walkMinY,
+      maxY: this.walkMaxY
+    };
+  }
+
+  /** 追玩具姿勢：0 = 站立（叼著），1 = 吐舌興奮；戴墨鏡時維持墨鏡造型 */
+  private setFetchPose(frame: 0 | 1): void {
+    if (this.petManager.getState().sunglassesMode) {
+      this.setPetVisual('pet_extra', 3);
+    } else {
+      this.setPetVisual('pet', frame);
+    }
+  }
+
+  /** 墨鏡造型原圖面朝左，其餘面朝右；回傳要朝向 facingRight 時的 flipX */
+  private isFacingRightFlip(facingRight: boolean): boolean {
+    const nativeRight = this.petSprite.texture.key !== 'pet_extra' || Number(this.petSprite.frame.name) !== 3;
+    return nativeRight ? !facingRight : facingRight;
+  }
+
+  private isPetFacingRight(): boolean {
+    const nativeRight = this.petSprite.texture.key !== 'pet_extra' || Number(this.petSprite.frame.name) !== 3;
+    return nativeRight ? !this.petSprite.flipX : this.petSprite.flipX;
+  }
+
+  /** 嘴巴相對腳底中心的位移（依目前顯示大小換算） */
+  private getMouthOffset(): { x: number; y: number } {
+    return {
+      x: this.petSprite.displayWidth * FETCH_MOUTH_X,
+      y: this.petSprite.displayHeight * FETCH_MOUTH_Y
+    };
+  }
+
+  private getMouthWorld(): { x: number; y: number; depth: number } {
+    const off = this.getMouthOffset();
+    const dir = this.isPetFacingRight() ? 1 : -1;
+    return {
+      x: this.petSprite.x + dir * off.x,
+      y: this.petSprite.y - off.y,
+      depth: this.petSprite.depth + 0.01
+    };
   }
 
   // ==================== 🎁 聖誕禮物 ====================
@@ -2061,6 +2372,7 @@ export class RoomScene extends Phaser.Scene {
 
   private handleTrainSkill(skillId: SkillId): void {
     if (this.isPlayingAction || this.isPoopSequence || this.isBathingMode) return;
+    this.cancelFetch();
     this.playSkillPerformance(skillId, false);
   }
 
@@ -2167,6 +2479,7 @@ export class RoomScene extends Phaser.Scene {
 
     this.time.delayedCall(1200, () => {
       if (!this.scene.isActive()) return;
+      this.cancelFetch();
       this.isNightWhisperActive = true;
       this.stopAllPetTweens();
       this.petSprite.anims.stop();
@@ -2177,7 +2490,7 @@ export class RoomScene extends Phaser.Scene {
       this.nightWhisperTimer = this.time.delayedCall(8000, () => {
         this.isNightWhisperActive = false;
         this.game.events.emit('night-whisper', false);
-        if (!this.isPlayingAction) {
+        if (!this.isPlayingAction && !this.isFetching) {
           this.applyMoodAnimation(this.currentMood, false);
         }
       });
@@ -2187,6 +2500,7 @@ export class RoomScene extends Phaser.Scene {
   /** 手機搖一搖（或雙擊背景）：狗狗快速左右晃動甩毛，每日最多 3 次甩出 3~8 金幣 */
   private handleShakePet(): void {
     if (this.isPlayingAction || this.isBathingMode || this.isPoopSequence) return;
+    this.cancelFetch();
     const res = this.petManager.triggerShakeFuzz();
     this.onToast?.(res.message);
     if (!res.success) {

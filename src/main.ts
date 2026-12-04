@@ -67,6 +67,12 @@ async function bootstrap(): Promise<void> {
       );
       console.info(`[DEV] 節日活動：${holidayParam ?? 'christmas'}${params.has('giftday') ? '（禮物日）' : ''}`);
     }
+    // ?toy=squeaky|golden 解鎖丟玩具追逐用的啾啾骨頭／傳說黃金球
+    const toyParam = params.get('toy');
+    if (toyParam === 'squeaky' || toyParam === 'golden') {
+      petManager.unlockFetchToyForDev(toyParam);
+      console.info(`[DEV] 解鎖玩具 ${toyParam}`);
+    }
     if (params.has('unlockRooms')) {
       petManager.unlockAllRoomsForDev();
       console.info('[DEV] 已解鎖全部 9 間房間');

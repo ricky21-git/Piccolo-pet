@@ -18,7 +18,8 @@ import type {
   ShopItemId,
   SkillId,
   ThoughtType,
-  UnlockedItems
+  UnlockedItems,
+  FetchToyId
 } from '../types/pet';
 import { StorageService } from './StorageService';
 import { getRoomHotspot } from '../data/roomHotspots';
@@ -52,6 +53,14 @@ export const ROBOT_MAX_CHARGES = 3;
 
 /** 🎁 聖誕禮物內容 */
 const CHRISTMAS_GIFT_COINS = 50;
+/** 丟玩具追逐：每天前幾次叼回有金幣，之後只加心情 */
+const FETCH_DAILY_COIN_LIMIT = 5;
+/** 各玩具叼回一次的心情與金幣（金幣只在每日前 FETCH_DAILY_COIN_LIMIT 次發放） */
+const FETCH_REWARDS: Record<FetchToyId, { happiness: number; coins: number }> = {
+  tennis: { happiness: 5, coins: 2 },
+  squeaky: { happiness: 7, coins: 3 },
+  golden: { happiness: 10, coins: 5 }
+};
 const CHRISTMAS_GIFT_HAPPINESS = 15;
 
 /** 才藝名稱（飄字與訊息用） */
@@ -210,7 +219,9 @@ export class PetManager {
       bubblePlaysToday: 0,
       hotspotRewardDate: '',
       hotspotClaimed: [],
-      christmasGiftDates: []
+      christmasGiftDates: [],
+      fetchDate: '',
+      fetchCountToday: 0
     };
   }
 
@@ -384,7 +395,10 @@ export class PetManager {
           : [],
         christmasGiftDates: Array.isArray(raw.christmasGiftDates)
           ? raw.christmasGiftDates.filter((d): d is string => typeof d === 'string')
-          : []
+          : [],
+        fetchDate: typeof raw.fetchDate === 'string' ? raw.fetchDate : '',
+        fetchCountToday:
+          typeof raw.fetchCountToday === 'number' ? Math.max(0, Math.floor(raw.fetchCountToday)) : 0
       };
 
       this.ensureDailyTasksCurrent();
@@ -1166,6 +1180,59 @@ export class PetManager {
     };
   }
 
+  /** 🎾 丟玩具追逐使用的玩具：有黃金球用黃金球，其次啾啾骨頭，否則一般網球 */
+  getFetchToy(): FetchToyId {
+    if (this.state.unlockedItems.goldenBall) return 'golden';
+    if (this.state.unlockedItems.squeakyToy) return 'squeaky';
+    return 'tennis';
+  }
+
+  /** 🎾 狗狗現在願不願意追玩具；不行時回傳原因（與「玩耍」按鈕相同的限制） */
+  getFetchRefusal(): string | null {
+    if (this.state.isSleeping) return '噓～狗狗正在睡覺，等牠醒來再玩吧 💤';
+    if (this.state.isLonely) return '狗狗覺得好孤單不想追玩具…先按住牠安撫 3 秒吧 😢';
+    if (this.state.health < 30) return '狗狗生病沒力氣追玩具，先幫牠治療吧！';
+    if (this.state.hunger < 15) return '肚子太餓跑不動了，先餵牠吃飯吧！';
+    return null;
+  }
+
+  /** 🎾 狗狗把丟出去的玩具叼回來：加心情、小耗飽食，每天前幾次有金幣 */
+  claimFetch(): ActionResult {
+    const refusal = this.getFetchRefusal();
+    if (refusal) {
+      return { success: false, message: refusal };
+    }
+    const today = this.getTodayKey();
+    if (this.state.fetchDate !== today) {
+      this.state.fetchDate = today;
+      this.state.fetchCountToday = 0;
+    }
+    this.state.fetchCountToday += 1;
+
+    const toy = this.getFetchToy();
+    const reward = FETCH_REWARDS[toy];
+    const floatingTexts: NonNullable<ActionResult['floatingTexts']> = [];
+    this.state.happiness = this.clamp(this.state.happiness + reward.happiness);
+    this.state.hunger = this.clamp(this.state.hunger - 1);
+    floatingTexts.push({ text: `+${reward.happiness} 心情`, tone: 'good' });
+    const coinRound = this.state.fetchCountToday <= FETCH_DAILY_COIN_LIMIT;
+    if (coinRound) {
+      this.state.coins += reward.coins;
+      floatingTexts.push({ text: `+${reward.coins} 🪙`, tone: 'coin' });
+    }
+    void this.save();
+    this.notify();
+
+    const left = FETCH_DAILY_COIN_LIMIT - this.state.fetchCountToday;
+    let message = '';
+    if (coinRound && left === 0) {
+      message = '今天的追玩具金幣已經領完囉，繼續玩還是會加心情 🎾';
+    } else if (this.state.fetchCountToday === 1) {
+      message = `叼回來了！今天前 ${FETCH_DAILY_COIN_LIMIT} 次叼回有金幣獎勵 🪙`;
+    }
+    return { success: true, floatingTexts, message };
+  }
+
   /** 🏠 房間互動熱點今日是否還能領獎 */
   isHotspotRewardAvailable(hotspotId: string): boolean {
     if (this.state.hotspotRewardDate !== this.getTodayKey()) return true;
@@ -1228,6 +1295,14 @@ export class PetManager {
   }
 
   /** 開發用：一次解鎖全部房間主題（僅 npm run dev 透過 ?unlockRooms 呼叫） */
+  /** 開發測試用：解鎖丟玩具追逐用的啾啾骨頭或傳說黃金球 */
+  unlockFetchToyForDev(toy: FetchToyId): void {
+    if (toy === 'squeaky') this.state.unlockedItems.squeakyToy = true;
+    if (toy === 'golden') this.state.unlockedItems.goldenBall = true;
+    void this.save();
+    this.notify();
+  }
+
   unlockAllRoomsForDev(): void {
     const allIds: RoomThemeId[] = [
       'living',
