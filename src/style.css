@@ -467,12 +467,27 @@ body {
   font-weight: 800;
   letter-spacing: 0.4px;
   text-align: center;
+  line-height: 1.45;
   pointer-events: none;
   z-index: 22;
-  white-space: nowrap;
+  /* 長訊息最多換成兩行，避免被截斷 */
+  white-space: normal;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  /* 絕對定位在 left: 50% 時預設只會用一半寬度，改以內容寬度撐開（上限 88%） */
+  width: max-content;
+  box-sizing: border-box;
+  max-height: calc(1.45em * 2 + 14px);
   overflow: hidden;
-  text-overflow: ellipsis;
   animation: toast-pop 0.16s ease-out;
+}
+
+/* 右上角換房間按鈕顯示時，訊息氣泡改排在按鈕下方，不互相遮擋 */
+.stage-wrapper:has(.room-switch-btn:not(.hidden)) .toast-bubble {
+  top: 50px;
 }
 
 @keyframes toast-pop {

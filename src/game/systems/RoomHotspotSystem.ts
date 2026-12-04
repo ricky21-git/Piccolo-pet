@@ -30,6 +30,8 @@ interface HotspotSystemOptions {
   getCurrentRoom: () => RoomThemeId;
   /** 該熱點今天是否還有獎勵可領（決定閃爍提示） */
   isRewardAvailable: (hotspotId: string) => boolean;
+  /** 狗狗可走的地板高度範圍（掉落物會落在這個範圍內） */
+  getFloorRange: () => { minY: number; maxY: number };
   onTap: (hotspot: RoomHotspotConfig, bounds: HotspotBounds) => void;
 }
 
@@ -46,9 +48,6 @@ const HINT_DEPTH = 8;
 const GLOW_DEPTH = 6;
 const FX_DEPTH = 34;
 const TAP_COOLDOWN_MS = 1400;
-/** 掉落物落地的地板高度範圍（與狗狗可行走範圍一致） */
-const DROP_FLOOR_MIN_Y = 330;
-const DROP_FLOOR_MAX_Y = 372;
 /** 左側地板放著小窩，掉落物落在小窩右邊 */
 const DROP_MIN_X = 196;
 const DROP_MAX_X = 294;
@@ -449,7 +448,9 @@ export class RoomHotspotSystem {
     const startX = b.x + (Math.random() - 0.5) * b.w * 0.4;
     const startY = b.y;
     const landX = Phaser.Math.Clamp(startX + (Math.random() - 0.5) * 50, DROP_MIN_X, DROP_MAX_X);
-    const landY = Phaser.Math.Between(DROP_FLOOR_MIN_Y, DROP_FLOOR_MAX_Y);
+    // 落在地板靠牆的那一段（與狗狗可走範圍一致，避免掉在牆上）
+    const floor = this.opts.getFloorRange();
+    const landY = Phaser.Math.Between(floor.minY + 4, Math.min(floor.maxY, floor.minY + 40));
 
     const item = this.addPixel(pixel, startX, startY).setScale(1.8);
     const shadow = this.scene.add.ellipse(landX, landY + 5, 20, 6, 0x000000, 0).setDepth(FX_DEPTH - 1);

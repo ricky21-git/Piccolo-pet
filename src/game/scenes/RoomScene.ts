@@ -14,8 +14,23 @@ import { bindResponsiveCamera, GAME_HEIGHT, GAME_WIDTH, showSceneFloatingText } 
 import { DayNightSystem, type TimePeriod } from '../systems/DayNightSystem';
 import { RoomHotspotSystem, type HotspotBounds } from '../systems/RoomHotspotSystem';
 import type { RoomHotspotConfig } from '../../data/roomHotspots';
-import type { RoomThemeId } from '../../data/rooms';
+import { getRoomThemeConfig, type RoomThemeId } from '../../data/rooms';
 import { getMiniGameConfig, isMiniGameId, type MiniGameId } from '../../data/miniGames';
+
+/** 狗狗腳底與牆地交界線至少保持的距離（背景圖邏輯座標），避免看起來站在牆上 */
+const FLOOR_FEET_MARGIN = 12;
+/** 狗狗可走範圍下緣與畫面底部保留的距離 */
+const WALK_VIEW_MARGIN = 12;
+/** 原本基準畫面的待機與前方位置 */
+const PET_DEFAULT_Y = 368;
+const PET_FRONT_Y = 392;
+
+/** 小窩底部在房間背景圖上的高度（邏輯座標 360×440，9 間房間這個高度都在地板上） */
+const BED_ROOM_Y = 410;
+/** 小窩底部最高位置（基準 360×440 畫面時的原始位置） */
+const BED_MIN_Y = 406;
+/** 小窩底部與畫面下緣保留的距離 */
+const BED_VIEW_MARGIN = 12;
 
 /**
  * 寵物房間主場景：
@@ -49,7 +64,8 @@ export class RoomScene extends Phaser.Scene {
   private renderedBedType: BedType | null = null;
   private castleSparkleTimer?: Phaser.Time.TimerEvent;
   private readonly bedX = 98;
-  private readonly bedY = 406;
+  /** 小窩底部 Y：跟著房間背景地板縮放（見 computeBedY），預設為基準畫面的位置 */
+  private bedY = BED_MIN_Y;
 
   // 頭頂動態情緒氣泡（Thought Bubble）
   private thoughtContainer?: Phaser.GameObjects.Container;
@@ -62,15 +78,20 @@ export class RoomScene extends Phaser.Scene {
 
   // 寵物基準位置、縮放比例與室內可行走邊界（origin 設在腳底 0.5, 1）
   private readonly basePetX = GAME_WIDTH / 2;
-  private readonly basePetY = 368;
+  /** 狗狗待機基準腳底高度（依房間地板線動態調整，見 syncFloorBounds） */
+  private basePetY = PET_DEFAULT_Y;
+  /** 狗狗走到前方撒嬌／孤單等待的腳底高度 */
+  private frontPetY = PET_FRONT_Y;
   private readonly basePetScale = 0.43;
   /** pet_extra_sheet (1408x768, 2x2) 對應縮放，確保與主精靈體型比例一致 */
   private readonly extraPetScale = 0.33;
   private activePetScale = 0.43;
   private readonly walkMinX = Math.round(GAME_WIDTH * 0.16);
   private readonly walkMaxX = Math.round(GAME_WIDTH * 0.84);
-  private readonly walkMinY = 326;
-  private readonly walkMaxY = 406;
+  private walkMinY = 326;
+  private walkMaxY = 406;
+  /** 目前套用地板範圍的房間與背景縮放（變動時重新計算） */
+  private floorBoundsKey = '';
 
   // 狀態鎖定與 AI 計時器
   private isPlayingAction = false;
@@ -148,7 +169,9 @@ export class RoomScene extends Phaser.Scene {
     const initRoom = this.petManager ? this.petManager.getState().currentRoom : 'living';
     this.dayNightSystem = new DayNightSystem(this, initRoom);
 
-    // 1.5 繪製左側地板角落溫馨寵物小窩（依目前存檔款式繪製）
+    // 1.5 繪製左側地板角落溫馨寵物小窩（依目前存檔款式繪製，高度貼齊背景地板）
+    this.bedY = this.computeBedY();
+    this.syncFloorBounds();
     const initBed = this.petManager ? this.petManager.getState().currentBed : 'cardboard';
     this.drawPetBed(initBed);
 
@@ -174,6 +197,7 @@ export class RoomScene extends Phaser.Scene {
     this.hotspotSystem = new RoomHotspotSystem(this, this.dayNightSystem, {
       getCurrentRoom: () => (this.petManager ? this.petManager.getState().currentRoom : 'living'),
       isRewardAvailable: (id) => (this.petManager ? this.petManager.isHotspotRewardAvailable(id) : false),
+      getFloorRange: () => ({ minY: this.walkMinY, maxY: this.walkMaxY }),
       onTap: (hotspot, bounds) => this.handleHotspotTap(hotspot, bounds)
     });
 
@@ -221,6 +245,8 @@ export class RoomScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    this.syncBedAnchor();
+    this.syncFloorBounds();
     if (this.hotspotSystem && this.petManager) {
       const state = this.petManager.getState();
       this.hotspotSystem.update(!state.isSleeping && !this.isBathingMode);
@@ -246,6 +272,7 @@ export class RoomScene extends Phaser.Scene {
     this.isHoldPetting = false;
     this.isWalkingToBed = false;
     this.isHotspotReacting = false;
+    this.floorBoundsKey = '';
     this.thoughtType = 'none';
     this.thoughtContainer = undefined;
     this.petBedContainer = undefined;
@@ -405,6 +432,78 @@ export class RoomScene extends Phaser.Scene {
     }
 
     this.petBedContainer = container;
+  }
+
+  /**
+   * 房間背景會依螢幕比例等比放大（Cover），地板也跟著往下延伸；
+   * 小窩改以背景圖上的地板高度定位，並確保不超出畫面下緣
+   */
+  private computeBedY(): number {
+    const anchored = this.dayNightSystem.roomToWorld(0, BED_ROOM_Y).y;
+    const cam = this.cameras.main;
+    const zoom = cam.zoom > 0 ? cam.zoom : 1;
+    const viewBottom = GAME_HEIGHT / 2 + this.scale.height / zoom / 2;
+    return Math.round(Phaser.Math.Clamp(anchored, BED_MIN_Y, viewBottom - BED_VIEW_MARGIN));
+  }
+
+  /**
+   * 依目前房間的牆地交界線（跟著背景縮放）計算狗狗可走範圍，
+   * 不同房間地板高度不同，避免狗狗走到牆上
+   */
+  private syncFloorBounds(): void {
+    if (!this.dayNightSystem) return;
+    const theme = this.dayNightSystem.getCurrentTheme();
+    const scale = this.dayNightSystem.getRoomScale();
+    const cam = this.cameras.main;
+    const zoom = cam.zoom > 0 ? cam.zoom : 1;
+    const viewBottom = GAME_HEIGHT / 2 + this.scale.height / zoom / 2;
+    const key = `${theme}|${scale.toFixed(4)}|${Math.round(viewBottom)}`;
+    if (key === this.floorBoundsKey) return;
+    this.floorBoundsKey = key;
+
+    const floorLine = getRoomThemeConfig(theme).floorLineY;
+    const maxY = Math.round(Math.max(406, viewBottom - WALK_VIEW_MARGIN));
+    const minY = Math.round(
+      Math.min(this.dayNightSystem.roomToWorld(0, floorLine + FLOOR_FEET_MARGIN).y, maxY - 30)
+    );
+    this.walkMinY = minY;
+    this.walkMaxY = maxY;
+    this.basePetY = Phaser.Math.Clamp(PET_DEFAULT_Y, minY, maxY);
+    this.frontPetY = Phaser.Math.Clamp(Math.max(PET_FRONT_Y, this.basePetY + 18), minY, maxY);
+
+    // 已經在畫面上的大便也一起貼齊新房間的地板
+    if (this.petManager) {
+      for (const poop of this.petManager.getState().poops) {
+        const sprite = this.poopSprites.get(poop.id);
+        if (sprite?.active) {
+          sprite.setY(Math.round(Phaser.Math.Clamp(poop.ry * GAME_HEIGHT, minY - 6, maxY)));
+        }
+      }
+    }
+
+    // 換房間或螢幕變形後，若狗狗正站在新的牆面範圍，自己走回地板上
+    if (this.petSprite?.active && this.petSprite.y < minY - 1 && this.canWander() && !this.walkTween) {
+      this.walkTo(this.petSprite.x, minY + 8, () => {
+        if (!this.canWander()) return;
+        this.applyMoodAnimation(this.currentMood, false);
+        this.scheduleNextWander();
+      });
+    }
+  }
+
+  /** 螢幕尺寸改變時同步小窩高度；狗狗正在小窩睡覺的話一起移動 */
+  private syncBedAnchor(): void {
+    if (!this.dayNightSystem || !this.petBedContainer) return;
+    const nextY = this.computeBedY();
+    const dy = nextY - this.bedY;
+    if (dy === 0) return;
+    this.bedY = nextY;
+    this.petBedContainer.setY(nextY);
+    if (this.currentMood === 'sleeping' && !this.isWalkingToBed && !this.walkTween) {
+      const spot = this.getBedSleepSpot();
+      this.petSprite.setPosition(spot.x, spot.y);
+      this.petShadow.setPosition(spot.x, spot.y - 5);
+    }
   }
 
   /** 取得目前小窩對應的狗狗趴睡落點（依 4 款實機比例微調：紙箱/軟墊窩內、木屋/城堡門口軟墊） */
@@ -886,7 +985,7 @@ export class RoomScene extends Phaser.Scene {
 
     // 1. 心情 > 70 時有 24% 機率主動走到中央偏前方撒嬌討摸
     if (state.happiness > 70 && !this.isSeekingAttention && roll < 0.48) {
-      this.walkTo(this.basePetX, 392, () => {
+      this.walkTo(this.basePetX, this.frontPetY, () => {
         if (!this.canWander()) return;
         this.enterSeekAttentionState();
       });
@@ -1358,7 +1457,7 @@ export class RoomScene extends Phaser.Scene {
         this.applyMoodAnimation('sleeping', false);
       } else if (state.isLonely) {
         // 孤單焦慮狀態：主動坐在中央偏前方流淚等待安撫
-        this.petSprite.setPosition(this.basePetX, 392);
+        this.petSprite.setPosition(this.basePetX, this.frontPetY);
         this.applyMoodAnimation('sad', false);
       } else {
         this.applyMoodAnimation(mood, mood === 'sick');
@@ -1387,7 +1486,8 @@ export class RoomScene extends Phaser.Scene {
     for (const poop of state.poops) {
       if (!this.poopSprites.has(poop.id)) {
         const px = Math.round(poop.rx * GAME_WIDTH);
-        const py = Math.round(poop.ry * GAME_HEIGHT);
+        // 舊存檔或離線產生的大便可能落在別間房間的牆面高度，畫面上一律貼齊地板
+        const py = Math.round(Phaser.Math.Clamp(poop.ry * GAME_HEIGHT, this.walkMinY - 6, this.walkMaxY));
         const sprite = this.add
           .sprite(px, py, 'items', 1)
           .setScale(0.14)

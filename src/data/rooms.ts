@@ -28,6 +28,8 @@ export interface RoomThemeConfig {
   edgeFloorColor: number;
   /** 夜晚室內點綴暖光點位置（邏輯座標 360×440） */
   nightWarmGlow?: { x: number; y: number; r: number };
+  /** 背景圖上牆面（含踢腳板）與地板交界的高度（邏輯座標 360×440），狗狗只會在這條線以下走動 */
+  floorLineY: number;
 }
 
 export const ROOM_THEMES: readonly RoomThemeConfig[] = [
@@ -42,7 +44,8 @@ export const ROOM_THEMES: readonly RoomThemeConfig[] = [
     textureKey: 'room_living',
     edgeWallColor: 0xf4e8cf,
     edgeFloorColor: 0xb97c46,
-    nightWarmGlow: { x: 258, y: 156, r: 95 }
+    nightWarmGlow: { x: 258, y: 156, r: 95 },
+    floorLineY: 346
   },
   {
     id: 'tatami',
@@ -55,7 +58,8 @@ export const ROOM_THEMES: readonly RoomThemeConfig[] = [
     textureKey: 'room_tatami',
     edgeWallColor: 0xefe3c8,
     edgeFloorColor: 0xb9c28b,
-    nightWarmGlow: { x: 268, y: 170, r: 90 }
+    nightWarmGlow: { x: 268, y: 170, r: 90 },
+    floorLineY: 282
   },
   {
     id: 'cafe',
@@ -68,7 +72,8 @@ export const ROOM_THEMES: readonly RoomThemeConfig[] = [
     textureKey: 'room_cafe',
     edgeWallColor: 0x8f4c38,
     edgeFloorColor: 0x7c5b43,
-    nightWarmGlow: { x: 248, y: 88, r: 105 }
+    nightWarmGlow: { x: 248, y: 88, r: 105 },
+    floorLineY: 352
   },
   {
     id: 'sunroom',
@@ -81,7 +86,8 @@ export const ROOM_THEMES: readonly RoomThemeConfig[] = [
     textureKey: 'room_sunroom',
     edgeWallColor: 0xf4ebd6,
     edgeFloorColor: 0xd18a62,
-    nightWarmGlow: { x: 180, y: 120, r: 105 }
+    nightWarmGlow: { x: 180, y: 120, r: 105 },
+    floorLineY: 292
   },
   {
     id: 'camp',
@@ -94,7 +100,8 @@ export const ROOM_THEMES: readonly RoomThemeConfig[] = [
     textureKey: 'room_camp',
     edgeWallColor: 0xeadbc0,
     edgeFloorColor: 0x99673c,
-    nightWarmGlow: { x: 318, y: 318, r: 85 }
+    nightWarmGlow: { x: 318, y: 318, r: 85 },
+    floorLineY: 324
   },
   {
     id: 'beach',
@@ -107,7 +114,8 @@ export const ROOM_THEMES: readonly RoomThemeConfig[] = [
     textureKey: 'room_beach',
     edgeWallColor: 0xeef3f7,
     edgeFloorColor: 0xd7c4a5,
-    nightWarmGlow: { x: 145, y: 135, r: 105 }
+    nightWarmGlow: { x: 145, y: 135, r: 105 },
+    floorLineY: 302
   },
   {
     id: 'bakery',
@@ -120,7 +128,8 @@ export const ROOM_THEMES: readonly RoomThemeConfig[] = [
     textureKey: 'room_bakery',
     edgeWallColor: 0xf8eed2,
     edgeFloorColor: 0xd1945c,
-    nightWarmGlow: { x: 266, y: 180, r: 95 }
+    nightWarmGlow: { x: 266, y: 180, r: 95 },
+    floorLineY: 337
   },
   {
     id: 'loft',
@@ -133,7 +142,8 @@ export const ROOM_THEMES: readonly RoomThemeConfig[] = [
     textureKey: 'room_loft',
     edgeWallColor: 0x7a5036,
     edgeFloorColor: 0x6b4128,
-    nightWarmGlow: { x: 332, y: 185, r: 105 }
+    nightWarmGlow: { x: 332, y: 185, r: 105 },
+    floorLineY: 330
   },
   {
     id: 'space',
@@ -146,7 +156,8 @@ export const ROOM_THEMES: readonly RoomThemeConfig[] = [
     textureKey: 'room_space',
     edgeWallColor: 0x222c44,
     edgeFloorColor: 0x26314a,
-    nightWarmGlow: { x: 180, y: 215, r: 110 }
+    nightWarmGlow: { x: 180, y: 215, r: 110 },
+    floorLineY: 330
   }
 ];
 
