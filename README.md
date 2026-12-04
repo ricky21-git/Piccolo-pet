@@ -71,11 +71,11 @@
 - **公園限定遭遇**：散步時有 30% 機率遇到「圍巾小雪人」或「聖誕帽小奶狗」，兩隻都會收錄進圖鑑（標示「🎄 12 月限定」）。
 - 素材由 Gemini（Antigravity）產生，去背處理見 `scripts/process_christmas.py`。
 
-### 👕 狗狗服裝換裝（11 套 16-bit 造型）
+### 👕 狗狗服裝換裝（12 套 16-bit 造型）
 - **商店「👕 服裝」分頁**購買，買完可一鍵「立即穿上」；頂部「👔 衣櫃」可隨時換穿已擁有的服裝，或脫下恢復原本造型。
   - 🧣 紅色小領巾（50 🪙）、🦺 騎士胸背帶（80 🪙）、🧥 黃色小雨衣（120 🪙）、⚓ 海軍水手服（150 🪙）、🏃 運動背心頭帶（180 🪙）
   - 🐝 小蜜蜂毛衣（220 🪙）、🦖 恐龍刺背心（260 🪙）、🏴 蘇格蘭格紋披風（300 🪙）、🚀 太空戰甲背心（400 🪙）、👑 皇家絲絨披肩（500 🪙）
-  - 🎅 聖誕帽小紅領（120 🪙，12 月限定上架，買了之後一直留在衣櫃）
+  - 🎅 聖誕帽小紅領（120 🪙，12 月限定上架）、🎉 派對帽小領結（120 🪙，12/26～1/7 限定上架），買了之後一直留在衣櫃
 - **全姿勢同步**：站立、吃飯、走路、睡覺、委屈、生病、握手、翻肚肚、背影、墨鏡等姿勢都有對應的穿衣造型，房間、公園散步、接骨頭小遊戲與一起跑步都會穿著同一套。
 - 少數服裝缺少的姿勢（騎士胸背帶的委屈坐與趴下、恐龍刺背心的翻肚肚）會自動顯示原本的狗狗。
 - 目前穿著與已擁有的服裝會寫入存檔，舊存檔會自動補上預設值。
@@ -140,16 +140,16 @@ npm run preview -- --host
 
 > 🧪 **開發用參數**（只在 `npm run dev` 有效，正式打包時會被移除；解鎖與換裝會寫入該瀏覽器的存檔）：
 > - `?unlockDogs`：一次解鎖全部 14 隻狗狗，方便測試跑步模式
-> - `?unlockOutfits`：一次解鎖全部 11 套服裝
+> - `?unlockOutfits`：一次解鎖全部 12 套服裝
 > - `?outfit=<id>`：直接穿上指定服裝，例如 `http://localhost:5173/?unlockOutfits&outfit=royal`（`none` 為脫下）
 > - `?holiday=christmas|none`：強制開啟或關閉節日活動；加上 `?giftday` 可以直接測試聖誕禮物（例如 `?holiday=christmas&giftday`）
 > - `?toy=squeaky|golden`：解鎖啾啾骨頭或傳說黃金球，測試丟玩具追逐的不同玩具
-> - `?newyear=eve|day|midnight`：強制跨年煙火／新年紅包日／放煙火並在 5 秒後模擬跨過午夜
+> - `?newyear=eve|day|midnight`：強制跨年煙火／新年紅包日／放煙火並在 5 秒後模擬跨過午夜（三種都會讓派對帽上架）
 > - `?weather=snow|none`：強制窗外下雪或不下雪，例如 `?weather=snow&room=cafe`
 > - `?dogGift`：忽略冷卻、次數與機率，狗狗一有空就叼小禮物來
 > - `?game=<id>`：進房間後直接開始指定小遊戲（`catch`、`shell`、`memory`、`trick`、`sweep`、`bubble`、`frisbee`、`fishing`、`agility`）；公園小遊戲可再加 `?period=day|dusk|night` 指定時段，例如 `?unlockDogs&game=memory`；狗狗睡覺或生病時會在畫面上提示無法開始
 >
-> 服裝 ID：`bandana`、`harness`、`raincoat`、`sailor`、`sporty`、`bee`、`dino`、`tartan`、`space`、`royal`、`santa`
+> 服裝 ID：`bandana`、`harness`、`raincoat`、`sailor`、`sporty`、`bee`、`dino`、`tartan`、`space`、`royal`、`santa`、`partyhat`
 
 ### 🎨 重新產生服裝圖集
 

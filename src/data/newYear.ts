@@ -41,6 +41,14 @@ export function isRedEnvelopeDay(now = new Date()): boolean {
   return now.getMonth() === 0 && now.getDate() <= 3;
 }
 
+/** 派對帽服裝上架期間（12/26～1/7） */
+export function isPartyHatSeason(now = new Date()): boolean {
+  if (devOverride) return true;
+  const month = now.getMonth() + 1;
+  const date = now.getDate();
+  return (month === 12 && date >= 26) || (month === 1 && date <= 7);
+}
+
 /**
  * 這次跨年對應的新年年份（12 月算下一年），用來記錄每年只領一次。
  * 例如 2026/12/31 跨年夜與 2027/1/1 都是 2027。

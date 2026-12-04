@@ -44,8 +44,8 @@ import {
 } from '../data/newYear';
 import { StorageService } from './StorageService';
 import { getRoomHotspot } from '../data/roomHotspots';
-import { getActiveHoliday, isChristmasGiftDay } from '../data/holidays';
-import { getOutfitConfig, isOutfitId, OUTFIT_CONFIGS, type OutfitId } from '../data/outfits';
+import { isChristmasGiftDay } from '../data/holidays';
+import { getOutfitConfig, isOutfitId, isOutfitOnSale, OUTFIT_CONFIGS, type OutfitId } from '../data/outfits';
 import {
   getRoomThemeConfig,
   isRoomThemeId,
@@ -885,8 +885,8 @@ export class PetManager {
     if (this.isOutfitUnlocked(id)) {
       return { success: false, message: `「${outfit.name}」已經在衣櫃裡囉！` };
     }
-    if (outfit.holiday && outfit.holiday !== getActiveHoliday()) {
-      return { success: false, message: `「${outfit.name}」是節日限定服裝，活動期間才買得到喔！` };
+    if (!isOutfitOnSale(outfit)) {
+      return { success: false, message: `「${outfit.name}」是期間限定服裝，活動期間才買得到喔！` };
     }
     if (this.state.coins < outfit.price) {
       return {

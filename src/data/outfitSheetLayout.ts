@@ -3,13 +3,13 @@
 /** 服裝 spritesheet 格尺寸與底部基準線（輸出像素；錨點 = 原始影格內容底部置中） */
 export const OUTFIT_SHEET_LAYOUT = {
   "main": {
-    "frameWidth": 204,
-    "frameHeight": 161,
+    "frameWidth": 207,
+    "frameHeight": 180,
     "bottomPad": 8
   },
   "extra": {
-    "frameWidth": 275,
-    "frameHeight": 235,
+    "frameWidth": 312,
+    "frameHeight": 247,
     "bottomPad": 21
   }
 } as const;

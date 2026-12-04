@@ -1,4 +1,5 @@
-import type { HolidayId } from './holidays';
+import { getActiveHoliday } from './holidays';
+import { isPartyHatSeason } from './newYear';
 import { OUTFIT_MISSING_FRAMES } from './outfitSheetLayout';
 
 /** 服裝 ID（'none' = 脫掉、原本造型） */
@@ -14,7 +15,8 @@ export type OutfitId =
   | 'tartan'
   | 'space'
   | 'royal'
-  | 'santa';
+  | 'santa'
+  | 'partyhat';
 
 /** 服裝分類（商店 / 衣櫃標籤用） */
 export type OutfitCategory = 'basic' | 'daily' | 'sport' | 'cosplay' | 'luxury';
@@ -33,10 +35,16 @@ export interface OutfitConfig {
   icon: string;
   /** Phaser 材質 key（'none' 為 null） */
   textureKey: { main: string; extra: string } | null;
-  /** 節日限定：只在該節日活動期間上架（買了之後一直留在衣櫃） */
-  holiday?: HolidayId;
+  /** 期間限定：只在 isOnSale() 為 true 時上架（買了之後一直留在衣櫃） */
+  limited?: OutfitLimitedSale;
   /** 帽子等頭頂配件高出狗狗頭頂的距離（世界座標），頭上的想法泡泡會往上讓開 */
   headroom?: number;
+}
+
+export interface OutfitLimitedSale {
+  /** 商店標籤，例如「🎄 12 月限定」 */
+  label: string;
+  isOnSale: () => boolean;
 }
 
 export const OUTFIT_CATEGORY_LABELS: Record<OutfitCategory, string> = {
@@ -51,7 +59,7 @@ function textureKeys(id: OutfitId): { main: string; extra: string } {
   return { main: `outfit_${id}_main`, extra: `outfit_${id}_extra` };
 }
 
-/** 12 筆服裝選項（含 'none' 原本造型與 12 月限定聖誕帽），價格對齊現有金幣經濟（小遊戲一局約 50~150 🪙） */
+/** 13 筆服裝選項（含 'none' 原本造型、12 月限定聖誕帽與跨年限定派對帽），價格對齊現有金幣經濟（小遊戲一局約 50~150 🪙） */
 export const OUTFIT_CONFIGS: readonly OutfitConfig[] = [
   {
     id: 'none',
@@ -160,10 +168,26 @@ export const OUTFIT_CONFIGS: readonly OutfitConfig[] = [
     category: 'cosplay',
     icon: '🎅',
     textureKey: textureKeys('santa'),
-    holiday: 'christmas',
+    limited: { label: '🎄 12 月限定', isOnSale: () => getActiveHoliday() === 'christmas' },
     headroom: 18
+  },
+  {
+    id: 'partyhat',
+    name: '派對帽小領結',
+    description: '點點派對尖帽配金色小領結，一起熱熱鬧鬧跨年',
+    price: 120,
+    category: 'cosplay',
+    icon: '🎉',
+    textureKey: textureKeys('partyhat'),
+    limited: { label: '🎉 12/26～1/7 限定', isOnSale: () => isPartyHatSeason() },
+    headroom: 26
   }
 ];
+
+/** 服裝現在有沒有上架（一般服裝永遠上架，期間限定的看日期） */
+export function isOutfitOnSale(outfit: OutfitConfig): boolean {
+  return !outfit.limited || outfit.limited.isOnSale();
+}
 
 const OUTFIT_IDS = new Set<string>(OUTFIT_CONFIGS.map((o) => o.id));
 

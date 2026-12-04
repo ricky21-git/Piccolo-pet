@@ -56,6 +56,8 @@ OUTFITS = [
     ("royal", "Gemini_Generated_Image_d8znh1d8znh1d8zn.jpg"),
     # 聖誕帽：由 Gemini（Antigravity）依 12 姿勢參考圖重繪，原圖 848x1264 以 NEAREST 放大 2 倍
     ("santa", "santa.png"),
+    # 跨年派對帽：使用者以 Gemini 依 raw_outfits/pose_reference.png 重繪（純白底 PNG）
+    ("partyhat", "partyhat.png"),
 ]
 
 # 偵測順序 → 全域姿勢索引（0~7 = pet_sheet，8~11 = pet_extra_sheet；None = 略過重複圖）
