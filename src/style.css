@@ -803,6 +803,20 @@ body {
   transition: background-color 0.12s ease, color 0.12s ease;
 }
 
+.codex-tabs {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.codex-count-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #5d4037;
+  color: #fff8e7;
+  margin-top: 3px;
+}
+
 .shop-tab.is-active {
   background: #5d4037;
   color: #fff8e7;

@@ -295,7 +295,8 @@ export class PetManager {
       dogGiftDate: '',
       dogGiftCountToday: 0,
       lastDogGiftAt: 0,
-      foundDogGifts: []
+      foundDogGifts: [],
+      dogGiftCounts: {}
     };
   }
 
@@ -480,7 +481,8 @@ export class PetManager {
         lastDogGiftAt: typeof raw.lastDogGiftAt === 'number' ? raw.lastDogGiftAt : 0,
         foundDogGifts: Array.isArray(raw.foundDogGifts)
           ? raw.foundDogGifts.filter((id): id is string => typeof id === 'string')
-          : []
+          : [],
+        dogGiftCounts: this.sanitizeDogGiftCounts(raw.dogGiftCounts, raw.foundDogGifts)
       };
 
       this.ensureDailyTasksCurrent();
@@ -949,7 +951,8 @@ export class PetManager {
       miniGameBest: { ...(this.state.miniGameBest ?? {}) },
       stats: { ...this.state.stats, hotspotsFound: [...this.state.stats.hotspotsFound] },
       claimedBadges: [...this.state.claimedBadges],
-      foundDogGifts: [...this.state.foundDogGifts]
+      foundDogGifts: [...this.state.foundDogGifts],
+      dogGiftCounts: { ...this.state.dogGiftCounts }
     };
   }
 
@@ -1355,12 +1358,29 @@ export class PetManager {
     return pick;
   }
 
+  /** 讀檔時整理每種禮物的次數；舊存檔沒有次數時，收過的種類至少算 1 次 */
+  private sanitizeDogGiftCounts(raw: unknown, found: unknown): Record<string, number> {
+    const counts: Record<string, number> = {};
+    if (raw && typeof raw === 'object') {
+      for (const [id, n] of Object.entries(raw as Record<string, unknown>)) {
+        if (typeof n === 'number' && Number.isFinite(n) && n > 0) counts[id] = Math.floor(n);
+      }
+    }
+    if (Array.isArray(found)) {
+      for (const id of found) {
+        if (typeof id === 'string' && !counts[id]) counts[id] = 1;
+      }
+    }
+    return counts;
+  }
+
   /** 收下狗狗叼來的禮物 */
   claimDogGift(giftId: string): ActionResult {
     const gift = getDogGift(giftId);
     if (!gift) return { success: false, message: '' };
     const isNew = !this.state.foundDogGifts.includes(gift.id);
     if (isNew) this.state.foundDogGifts.push(gift.id);
+    this.state.dogGiftCounts[gift.id] = (this.state.dogGiftCounts[gift.id] ?? 0) + 1;
     this.state.stats.giftsReceived += 1;
 
     const floatingTexts: NonNullable<ActionResult['floatingTexts']> = [];

@@ -253,6 +253,8 @@ export interface PetState {
   lastDogGiftAt: number;
   /** 收過的狗狗小禮物種類 ID */
   foundDogGifts: string[];
+  /** 每種狗狗小禮物收過的次數 */
+  dogGiftCounts: Record<string, number>;
 }
 
 /** 終身累計統計：獎章牆用，只增不減 */

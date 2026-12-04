@@ -42,6 +42,7 @@ import {
 import { OUTFIT_CHANGED_EVENT } from '../managers/OutfitManager';
 import { OUTFIT_SHEET_LAYOUT } from '../data/outfitSheetLayout';
 import { BADGE_CONFIGS, BADGE_GROUPS, getBadgeConfig } from '../data/badges';
+import { DOG_GIFTS, DOG_GIFT_RARITY_LABELS, getDogGiftAssetPath, type DogGiftRarity } from '../data/dogGifts';
 import {
   formatMiniGameStatDeltas,
   getMiniGameConfig,
@@ -138,6 +139,7 @@ export class UIController {
   private codexProgressPctEl = document.getElementById('codex-progress-pct')!;
   private codexProgressFillEl = document.getElementById('codex-progress-fill')!;
   private codexListEl = document.getElementById('codex-list')!;
+  private codexTab: 'park' | 'gifts' = 'park';
   private badgesBtn = document.getElementById('btn-badges')!;
   private badgesMiniCountEl = document.getElementById('badges-mini-count')!;
   private badgeDotEl = document.getElementById('badge-dot')!;
@@ -2035,6 +2037,17 @@ export class UIController {
       this.codexModal.classList.remove('hidden');
     });
 
+    document.querySelectorAll<HTMLButtonElement>('[data-codex-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.codexTab === 'gifts' ? 'gifts' : 'park';
+        if (tab === this.codexTab) return;
+        this.soundManager.playClick();
+        this.codexTab = tab;
+        this.renderCodex();
+        this.codexListEl.scrollTop = 0;
+      });
+    });
+
     this.codexBackdrop.addEventListener('click', closeCodex);
     this.codexCloseBtn.addEventListener('click', () => {
       this.soundManager.playClick();
@@ -2042,8 +2055,76 @@ export class UIController {
     });
   }
 
-  /** 渲染公園遭遇圖鑑（已遇過顯示原圖與互動台詞，未遇過顯示剪影與出現時段提示） */
+  /** 依目前分頁渲染圖鑑 */
   private renderCodex(): void {
+    document.querySelectorAll<HTMLButtonElement>('[data-codex-tab]').forEach((btn) => {
+      const active = btn.dataset.codexTab === this.codexTab;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    if (this.codexTab === 'gifts') {
+      this.renderDogGiftCodex();
+    } else {
+      this.renderParkCodex();
+    }
+  }
+
+  /** 狗狗小禮物收藏冊：收過的顯示圖片、稀有度與收到次數，沒收過的顯示剪影 */
+  private renderDogGiftCodex(): void {
+    const state = this.petManager.getState();
+    const foundSet = new Set(state.foundDogGifts);
+    const total = DOG_GIFTS.length;
+    const found = DOG_GIFTS.filter((g) => foundSet.has(g.id)).length;
+    const pct = total > 0 ? Math.round((found / total) * 100) : 0;
+    this.codexProgressTextEl.textContent = `已收集 ${found} / ${total} 種小禮物（共收下 ${state.stats.giftsReceived} 次）`;
+    this.codexProgressPctEl.textContent = `${pct}%`;
+    this.codexProgressFillEl.style.width = `${pct}%`;
+
+    const rarityOrder: DogGiftRarity[] = ['common', 'uncommon', 'rare'];
+    const describeReward = (r: (typeof DOG_GIFTS)[number]['reward']): string =>
+      [
+        r.coins ? `+${r.coins} 🪙` : '',
+        r.luckyBox ? `+${r.luckyBox} 幸運禮盒` : '',
+        r.happiness ? `+${r.happiness} 心情` : ''
+      ]
+        .filter(Boolean)
+        .join('、');
+
+    const cards = [...DOG_GIFTS]
+      .sort((a, b) => rarityOrder.indexOf(a.rarity) - rarityOrder.indexOf(b.rarity))
+      .map((g) => {
+        const unlocked = foundSet.has(g.id);
+        const count = state.dogGiftCounts[g.id] ?? 0;
+        const classes = ['codex-card', unlocked ? '' : 'is-locked', g.rarity === 'rare' ? 'is-rare' : '']
+          .filter(Boolean)
+          .join(' ');
+        return `
+          <div class="${classes}">
+            <div class="codex-thumb-wrap">
+              <img class="codex-thumb" src="${import.meta.env.BASE_URL}${getDogGiftAssetPath(g.id)}" alt="${unlocked ? g.name : '尚未收到'}" loading="lazy" />
+            </div>
+            <div class="codex-name">${unlocked ? `${g.icon} ${g.name}` : '？？？'}</div>
+            <div class="codex-times"><span class="codex-time-tag">${DOG_GIFT_RARITY_LABELS[g.rarity]}</span></div>
+            <div class="codex-quote">${unlocked ? describeReward(g.reward) : '狗狗心情好時會叼來喔'}</div>
+            ${unlocked ? `<div class="codex-count-tag">收到 ${count} 次</div>` : ''}
+          </div>
+        `;
+      })
+      .join('');
+
+    this.codexListEl.innerHTML = `
+      <section class="codex-section">
+        <div class="codex-section-title">
+          <span>🎁 狗狗叼來的小禮物</span>
+          <span>${found} / ${total}</span>
+        </div>
+        <div class="codex-grid">${cards}</div>
+      </section>
+    `;
+  }
+
+  /** 渲染公園遭遇圖鑑（已遇過顯示原圖與互動台詞，未遇過顯示剪影與出現時段提示） */
+  private renderParkCodex(): void {
     const seenSet = new Set(this.petManager.getSeenEncounters());
     const total = ENCOUNTER_CONFIGS.length;
     const found = ENCOUNTER_CONFIGS.filter((item) => seenSet.has(item.id)).length;
