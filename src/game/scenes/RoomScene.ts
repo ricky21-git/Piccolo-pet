@@ -1069,17 +1069,34 @@ export class RoomScene extends Phaser.Scene {
 
   // ==================== 自主走動 AI（Walk / Idle / Seek Attention） ====================
 
-  private canWander(): boolean {
+  /**
+   * 狗狗正在進行一段有頭有尾的演出（動作、大便、洗澡、被摸、走去睡、追玩具、送禮物），
+   * 這段期間其他行為不該接手狗狗的動畫或走位。
+   * 熱點反應不算在內：它只是閒晃時抬頭看看，隨時可以被打斷（見 cancelHotspotReaction）。
+   */
+  private isBusyWithTask(): boolean {
     return (
-      this.currentMood === 'normal' &&
-      !this.isPlayingAction &&
-      !this.isPoopSequence &&
-      !this.isBathingMode &&
-      !this.isHoldPetting &&
-      !this.isWalkingToBed &&
-      !this.isHotspotReacting &&
-      !this.isFetching &&
-      !this.isPresentingGift
+      this.isPlayingAction ||
+      this.isPoopSequence ||
+      this.isBathingMode ||
+      this.isHoldPetting ||
+      this.isWalkingToBed ||
+      this.isFetching ||
+      this.isPresentingGift
+    );
+  }
+
+  private canWander(): boolean {
+    return this.currentMood === 'normal' && !this.isBusyWithTask() && !this.isHotspotReacting;
+  }
+
+  /** 自主事件（送禮物、聖誕禮物）能不能開始：可以閒晃，而且沒在撒嬌、深夜撒嬌或孤單 */
+  private canStartAutonomousEvent(): boolean {
+    return (
+      this.canWander() &&
+      !this.isSeekingAttention &&
+      !this.isNightWhisperActive &&
+      !this.petManager.getState().isLonely
     );
   }
 
@@ -1576,8 +1593,8 @@ export class RoomScene extends Phaser.Scene {
     this.syncRobotVacuum(state);
     this.syncThoughtBubble(state);
 
-    if ((this.isFetching || this.isPresentingGift) && (mood !== 'normal' || state.isLonely)) {
-      this.interruptCarrying();
+    if (mood !== 'normal' || state.isLonely) {
+      this.interruptActivities();
     }
 
     if (mood !== 'normal') {
@@ -1588,16 +1605,7 @@ export class RoomScene extends Phaser.Scene {
       }
     }
 
-    if (
-      !this.isPlayingAction &&
-      !this.isPoopSequence &&
-      !this.isBathingMode &&
-      !this.isHoldPetting &&
-      !this.isWalkingToBed &&
-      !this.isFetching &&
-      !this.isPresentingGift &&
-      !this.walkTween
-    ) {
+    if (!this.isBusyWithTask() && !this.isHotspotReacting && !this.walkTween) {
       // 剛開啟網頁時若原本就是睡眠狀態，直接讓狗狗睡在小窩上
       if (mood === 'sleeping') {
         const spot = this.getBedSleepSpot();
@@ -1800,8 +1808,8 @@ export class RoomScene extends Phaser.Scene {
   // ==================== 互動觸發與特效演出 ====================
 
   private handleExternalAction(action: PetActionType): void {
-    // 任何照顧動作都會打斷丟玩具追逐
-    this.interruptCarrying();
+    // 任何照顧動作都會打斷追玩具、送禮物與看熱點
+    this.interruptActivities();
     if (action === 'sleep') {
       this.exitBathMode(false);
       this.stopHoldPetting();
@@ -2024,16 +2032,9 @@ export class RoomScene extends Phaser.Scene {
     bounds: HotspotBounds,
     landing?: { x: number; y: number }
   ): void {
+    // 熱點反應中再點另一個熱點可以改去看新的（isBusyWithTask 不含熱點反應）
     const canReact =
-      this.currentMood === 'normal' &&
-      !this.isPlayingAction &&
-      !this.isPoopSequence &&
-      !this.isBathingMode &&
-      !this.isHoldPetting &&
-      !this.isWalkingToBed &&
-      !this.isFetching &&
-      !this.isPresentingGift &&
-      !this.petManager.getState().isLonely;
+      this.currentMood === 'normal' && !this.isBusyWithTask() && !this.petManager.getState().isLonely;
     if (!canReact) return;
 
     this.clearAttentionBubble();
@@ -2101,17 +2102,20 @@ export class RoomScene extends Phaser.Scene {
     this.isHotspotReacting = false;
     this.hotspotReactTimer?.remove();
     this.hotspotReactTimer = undefined;
-    if (
-      this.currentMood === 'normal' &&
-      !this.isPlayingAction &&
-      !this.isBathingMode &&
-      !this.isHoldPetting &&
-      !this.isWalkingToBed
-    ) {
+    // 有別的演出接手狗狗時（例如追玩具），不要重設動畫，否則會停掉牠的走路補間
+    if (this.currentMood === 'normal' && !this.isBusyWithTask()) {
       this.petSprite.setAngle(0);
       this.applyMoodAnimation('normal', false);
     }
     this.scheduleNextWander();
+  }
+
+  /** 中斷熱點反應但不動狗狗的動畫（交給接手的演出處理） */
+  private cancelHotspotReaction(): void {
+    if (!this.isHotspotReacting) return;
+    this.isHotspotReacting = false;
+    this.hotspotReactTimer?.remove();
+    this.hotspotReactTimer = undefined;
   }
 
   // ==================== 🎾 丟玩具追逐 ====================
@@ -2131,8 +2135,7 @@ export class RoomScene extends Phaser.Scene {
   }
 
   private throwFetchToy(sx: number, sy: number, dirX: number, dirY: number, swipeLen: number): void {
-    if (this.isFetching || this.isPresentingGift || this.isBathingMode || this.isPlayingAction || this.isPoopSequence) return;
-    if (this.isWalkingToBed || this.isHoldPetting) return;
+    if (this.isBusyWithTask()) return;
 
     const refusal =
       (this.isNightWhisperActive ? '狗狗半夜想撒嬌，先摸摸牠的頭吧 🌙' : null) ??
@@ -2369,18 +2372,19 @@ export class RoomScene extends Phaser.Scene {
     };
   }
 
-  /** 中斷所有「叼著東西走」的行為（丟玩具追逐、叼禮物）；照顧動作、才藝、甩毛等會呼叫 */
-  private interruptCarrying(): void {
+  /** 照顧動作、才藝、甩毛、深夜撒嬌或心情變差時，中斷可以被打斷的活動 */
+  private interruptActivities(): void {
     this.cancelFetch();
     this.cancelDogGiftPresentation();
+    this.cancelHotspotReaction();
   }
 
   // ==================== 🎁 狗狗主動叼來小禮物 ====================
 
   /** 每 4 秒檢查：心情好又有空時，偶爾去牆邊叼一個小禮物回來送主人 */
   private maybePresentDogGift(): void {
-    if (!this.petManager || this.isPresentingGift || this.dogGiftItem?.active || this.christmasGift?.active) return;
-    if (!this.canWander() || this.isSeekingAttention || this.isNightWhisperActive) return;
+    if (!this.petManager || this.dogGiftItem?.active || this.christmasGift?.active) return;
+    if (!this.canStartAutonomousEvent()) return;
     if (!this.petManager.canPresentDogGift()) return;
     if (!isDogGiftDevForce() && Math.random() > DOG_GIFT_CHECK_CHANCE) return;
 
@@ -2520,7 +2524,7 @@ export class RoomScene extends Phaser.Scene {
   private maybePresentChristmasGift(): void {
     if (this.christmasGift?.active) return;
     if (!this.petManager?.canClaimChristmasGift()) return;
-    if (!this.canWander() || this.isSeekingAttention || this.petManager.getState().isLonely) return;
+    if (!this.canStartAutonomousEvent()) return;
 
     this.wanderTimer?.remove();
     this.walkTo(this.basePetX, this.frontPetY, () => {
@@ -2605,7 +2609,7 @@ export class RoomScene extends Phaser.Scene {
 
   private handleTrainSkill(skillId: SkillId): void {
     if (this.isPlayingAction || this.isPoopSequence || this.isBathingMode) return;
-    this.interruptCarrying();
+    this.interruptActivities();
     this.playSkillPerformance(skillId, false);
   }
 
@@ -2712,7 +2716,7 @@ export class RoomScene extends Phaser.Scene {
 
     this.time.delayedCall(1200, () => {
       if (!this.scene.isActive()) return;
-      this.interruptCarrying();
+      this.interruptActivities();
       this.isNightWhisperActive = true;
       this.stopAllPetTweens();
       this.petSprite.anims.stop();
@@ -2723,7 +2727,8 @@ export class RoomScene extends Phaser.Scene {
       this.nightWhisperTimer = this.time.delayedCall(8000, () => {
         this.isNightWhisperActive = false;
         this.game.events.emit('night-whisper', false);
-        if (!this.isPlayingAction && !this.isFetching) {
+        // 撒嬌期間開始的演出（例如按了睡覺正走去小窩）自己會收尾，別重設動畫打斷牠
+        if (!this.isBusyWithTask()) {
           this.applyMoodAnimation(this.currentMood, false);
         }
       });
@@ -2733,7 +2738,7 @@ export class RoomScene extends Phaser.Scene {
   /** 手機搖一搖（或雙擊背景）：狗狗快速左右晃動甩毛，每日最多 3 次甩出 3~8 金幣 */
   private handleShakePet(): void {
     if (this.isPlayingAction || this.isBathingMode || this.isPoopSequence) return;
-    this.interruptCarrying();
+    this.interruptActivities();
     const res = this.petManager.triggerShakeFuzz();
     this.onToast?.(res.message);
     if (!res.success) {
