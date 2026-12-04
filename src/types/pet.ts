@@ -255,8 +255,8 @@ export interface PetState {
   foundDogGifts: string[];
   /** 每種狗狗小禮物收過的次數 */
   dogGiftCounts: Record<string, number>;
-  /** 下雪天看雪獎勵領取日期 (YYYY-MM-DD) */
-  snowWatchDate: string;
+  /** 看窗外天氣（雪、雨、櫻花）每日獎勵領取日期 (YYYY-MM-DD) */
+  weatherWatchDate: string;
   /** 已領新年紅包的年份（0 = 還沒領過） */
   redEnvelopeYear: number;
   /** 已領跨年煙火獎勵的年份（0 = 還沒領過） */
@@ -274,6 +274,8 @@ export interface LifetimeStats {
   miniGamesPlayed: number;
   /** 收下狗狗叼來的小禮物次數 */
   giftsReceived: number;
+  /** 回應狗狗禮物（摸摸牠／回送餅乾）的次數 */
+  giftReplies: number;
   /** 曾經發現過的房間熱點 ID（不分日期） */
   hotspotsFound: string[];
   /** 曾經同時持有的最多金幣 */

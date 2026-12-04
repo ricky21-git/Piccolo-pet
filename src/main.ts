@@ -75,9 +75,9 @@ async function bootstrap(): Promise<void> {
     if (newYear === 'eve' || newYear === 'day' || newYear === 'midnight') {
       setNewYearDevOverride(newYear);
     }
-    // ?weather=snow|none：強制窗外下雪或不下雪
+    // ?weather=snow|rain|sakura|none：強制窗外天氣
     const weather = params.get('weather');
-    if (weather === 'snow' || weather === 'none') {
+    if (weather === 'snow' || weather === 'rain' || weather === 'sakura' || weather === 'none') {
       setWeatherDevOverride(weather);
     }
     // ?dogGift：狗狗有空就叼小禮物來（忽略冷卻、每日次數與機率）

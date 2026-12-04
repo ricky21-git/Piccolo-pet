@@ -218,6 +218,11 @@ export class UIController {
   private mgQuoteTimerIds: number[] = [];
   private bathBonusLeftEl = document.getElementById('bath-bonus-left')!;
   private bathBonusTimerId: number | null = null;
+  private giftReplyEl = document.getElementById('gift-reply')!;
+  private giftReplyTextEl = document.getElementById('gift-reply-text')!;
+  private giftReplyLeftEl = document.getElementById('gift-reply-left')!;
+  private giftReplyTreatBtn = document.getElementById('btn-gift-reply-treat') as HTMLButtonElement;
+  private giftReplyTimerId: number | null = null;
   private gameMenuBackdrop = document.getElementById('game-menu-backdrop')!;
   private gameMenuCloseBtn = document.getElementById('btn-game-menu-close')!;
   private gameMenuListEl = document.getElementById('game-menu-list')!;
@@ -607,6 +612,43 @@ export class UIController {
 
     this.game.events.on('minigame-state', hide);
     this.game.events.on('minigame-result', hide);
+  }
+
+  /** 收下狗狗的小禮物後跳出回應卡（摸摸牠／回送餅乾），12 秒沒回應自動收起 */
+  private bindGiftReply(): void {
+    const hide = (): void => {
+      this.giftReplyEl.classList.add('hidden');
+      if (this.giftReplyTimerId !== null) {
+        window.clearTimeout(this.giftReplyTimerId);
+        this.giftReplyTimerId = null;
+      }
+    };
+
+    this.game.events.on('gift-reply-prompt', (payload: { label: string; biscuits: number } | null) => {
+      if (!payload) {
+        hide();
+        return;
+      }
+      this.giftReplyTextEl.textContent = `收到 ${payload.label}！要怎麼謝謝狗狗？`;
+      this.giftReplyLeftEl.textContent = `背包裡的蜂蜜起司餅乾 ×${payload.biscuits}`;
+      this.giftReplyTreatBtn.disabled = payload.biscuits <= 0;
+      this.giftReplyEl.classList.remove('hidden');
+      if (this.giftReplyTimerId !== null) window.clearTimeout(this.giftReplyTimerId);
+      this.giftReplyTimerId = window.setTimeout(hide, 12000);
+    });
+
+    const reply = (choice: 'pet' | 'treat') => {
+      this.soundManager.playClick();
+      hide();
+      this.game.events.emit('gift-reply', choice);
+    };
+    document.getElementById('btn-gift-reply-pet')!.addEventListener('click', () => reply('pet'));
+    this.giftReplyTreatBtn.addEventListener('click', () => reply('treat'));
+
+    // 開始任何小遊戲、散步或跑步時一併收起
+    this.game.events.on('minigame-state', hide);
+    this.game.events.on('start-outdoor', hide);
+    this.game.events.on('start-run', hide);
   }
 
   /** 洗完澡後的泡泡戳戳樂邀請卡：8 秒沒回應自動收起 */
@@ -1124,6 +1166,7 @@ export class UIController {
   /** 綁定小遊戲原生高解析度 HUD 與結算視窗事件 */
   private bindMiniGameOverlay(): void {
     this.bindBathBonusOffer();
+    this.bindGiftReply();
     this.bindMiniGameQuote();
     this.bindMiniGamePad();
 

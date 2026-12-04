@@ -15,13 +15,13 @@ import { DayNightSystem, type TimePeriod } from '../systems/DayNightSystem';
 import { RoomHotspotSystem, type HotspotBounds } from '../systems/RoomHotspotSystem';
 import { HolidayDecorSystem } from '../systems/HolidayDecorSystem';
 import { WeatherSystem } from '../systems/WeatherSystem';
-import { getSnowWindowCenterX } from '../../data/weather';
+import { getWeatherWindowCenterX } from '../../data/weather';
 import { getWindowCenterX } from '../../data/roomWindows';
 import { FireworksSystem } from '../systems/FireworksSystem';
 import { getNewYearKey, isNewYearMidnightDev } from '../../data/newYear';
 import type { ActionResult } from '../../types/pet';
 import { FetchToy } from '../systems/FetchToySystem';
-import { getDogGiftTextureKey, isDogGiftDevForce } from '../../data/dogGifts';
+import { getDogGift, getDogGiftTextureKey, isDogGiftDevForce } from '../../data/dogGifts';
 import type { RoomHotspotConfig } from '../../data/roomHotspots';
 import { getRoomThemeConfig, type RoomThemeId } from '../../data/rooms';
 import { getMiniGameConfig, isMiniGameId, type MiniGameId } from '../../data/miniGames';
@@ -43,11 +43,13 @@ const BED_CLEARANCE_X = 92;
 const DOG_GIFT_CHECK_CHANCE = 0.03;
 /** 狗狗叼來的節日禮物種類 */
 type HolidayGiftKind = 'christmas' | 'redEnvelope';
-/** 下雪天第一次（有獎勵）每 4 秒跑去看雪的機率，與之後偶爾再去看的機率、間隔、停留時間 */
+/** 窗外有天氣時，當天第一次（有獎勵）每 4 秒跑去看的機率，與之後偶爾再去看的機率、間隔、停留時間 */
 const SNOW_WATCH_FIRST_CHANCE = 0.35;
 const SNOW_WATCH_CHANCE = 0.04;
 const SNOW_WATCH_COOLDOWN_MS = 3 * 60 * 1000;
 const SNOW_WATCH_DURATION_MS = 3200;
+/** 下雨天窩在小窩旁邊趴著的時間 */
+const RAIN_CURL_DURATION_MS = 7000;
 /** 禮物在畫面上的寬度（世界座標） */
 const DOG_GIFT_DISPLAY_WIDTH = 26;
 /** 丟玩具：滑動距離至少幾像素、多久內放開才算丟出 */
@@ -289,7 +291,7 @@ export class RoomScene extends Phaser.Scene {
         this.maybePresentDogGift();
         this.checkNewYearMidnight();
         this.maybeWatchFireworks();
-        this.maybeWatchSnow();
+        this.maybeWatchWeather();
       }
     });
 
@@ -315,6 +317,7 @@ export class RoomScene extends Phaser.Scene {
     this.game.events.on('train-skill', this.handleTrainSkill, this);
     this.game.events.on('shake-pet', this.handleShakePet, this);
     this.game.events.on('room-preview', this.handleRoomPreview, this);
+    this.game.events.on('gift-reply', this.handleGiftReply, this);
 
     this.maybeLaunchDevMiniGame();
 
@@ -343,6 +346,8 @@ export class RoomScene extends Phaser.Scene {
       this.game.events.off('train-skill', this.handleTrainSkill, this);
       this.game.events.off('shake-pet', this.handleShakePet, this);
       this.game.events.off('room-preview', this.handleRoomPreview, this);
+      this.game.events.off('gift-reply', this.handleGiftReply, this);
+      this.game.events.emit('gift-reply-prompt', null);
     });
   }
 
@@ -2533,6 +2538,48 @@ export class RoomScene extends Phaser.Scene {
       this.time.delayedCall(i * 180, () => showSceneFloatingText(this, at.x, at.y - 18 - i * 4, ft.text, ft.tone))
     );
     this.onToast?.(res.message);
+    // 收下後讓主人回應狗狗（摸摸牠／回送餅乾）
+    const gift = getDogGift(id);
+    this.game.events.emit('gift-reply-prompt', {
+      label: gift ? `${gift.icon} ${gift.name}` : '小禮物',
+      biscuits: this.petManager.getState().inventory.dogBiscuit
+    });
+  }
+
+  /** 回應狗狗的禮物：摸摸牠開心吐舌冒愛心；回送餅乾播放吃東西動畫 */
+  private handleGiftReply(choice: 'pet' | 'treat'): void {
+    if (!this.petManager) return;
+    const res = this.petManager.replyDogGift(choice);
+    this.onToast?.(res.message);
+    if (!res.success) {
+      this.soundManager?.playAlert();
+      return;
+    }
+    const at = { x: this.petSprite.x, y: this.petSprite.y - 120 };
+    (res.floatingTexts ?? []).forEach((ft, i) =>
+      this.time.delayedCall(i * 180, () => showSceneFloatingText(this, at.x, at.y - i * 4, ft.text, ft.tone))
+    );
+    if (res.triggerRoomAction) {
+      // 回送餅乾：沿用一般餵食的吃東西動畫
+      this.handleExternalAction(res.triggerRoomAction);
+      return;
+    }
+    this.soundManager?.playHappyBark();
+    this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 108, 4);
+    if (this.currentMood !== 'normal' || this.isBusyWithTask()) return;
+    // 停下來吐舌開心跳一下，再回去閒晃
+    this.interruptActivities();
+    this.wanderTimer?.remove();
+    this.stopAllPetTweens();
+    this.setPetVisual('pet', 1);
+    const baseY = this.petSprite.y;
+    this.tweens.add({ targets: this.petSprite, y: baseY - 16, duration: 160, yoyo: true, repeat: 1, ease: 'Quad.easeOut' });
+    this.time.delayedCall(1500, () => {
+      if (this.currentMood === 'normal' && !this.isBusyWithTask() && !this.isHotspotReacting && !this.walkTween) {
+        this.applyMoodAnimation('normal', false);
+      }
+      this.scheduleNextWander(1500);
+    });
   }
 
   /** 叼禮物途中被打斷：禮物消失（還沒放下的那份不會補發） */
@@ -2554,19 +2601,47 @@ export class RoomScene extends Phaser.Scene {
     }
   }
 
-  // ==================== ❄️ 下雪天跑去窗邊看雪 ====================
+  // ==================== 🌦️ 窗外天氣：跑去窗邊看雪、聽雨、看櫻花 ====================
 
-  /** 每 4 秒檢查：下雪天有空時跑到窗邊看雪（當天第一次很快就會去，之後偶爾才去） */
-  private maybeWatchSnow(): void {
-    if (!this.petManager || !this.weatherSystem?.isSnowingHere()) return;
+  /** 每 4 秒檢查：窗外有天氣時跑到窗邊看（當天第一次很快就會去，之後偶爾才去） */
+  private maybeWatchWeather(): void {
+    const kind = this.weatherSystem?.getVisibleWeather();
+    if (!this.petManager || !kind) return;
     if (!this.canStartAutonomousEvent()) return;
-    const firstToday = this.petManager.isSnowWatchRewardAvailable();
+    const firstToday = this.petManager.isWeatherWatchRewardAvailable();
     if (!firstToday && this.time.now - this.lastWindowWatchAt < SNOW_WATCH_COOLDOWN_MS) return;
     if (Math.random() > (firstToday ? SNOW_WATCH_FIRST_CHANCE : SNOW_WATCH_CHANCE)) return;
-    const windowX = getSnowWindowCenterX(this.dayNightSystem.getCurrentTheme());
+    const windowX = getWeatherWindowCenterX(kind, this.dayNightSystem.getCurrentTheme());
     if (windowX === null) return;
     this.lastWindowWatchAt = this.time.now;
-    this.watchOutWindow(windowX, () => this.petManager.claimSnowWatch());
+    this.watchOutWindow(
+      windowX,
+      () => this.petManager.claimWeatherWatch(kind),
+      // 下雨天聽完雨聲窩到小窩旁邊趴著
+      kind === 'rain' ? () => this.curlUpBesideBed() : undefined
+    );
+  }
+
+  /** 下雨天：走到小窩旁邊趴下休息一會兒，再回去閒晃 */
+  private curlUpBesideBed(): void {
+    if (!this.isHotspotReacting) return;
+    this.hotspotReactTimer?.remove();
+    // 保險：走路途中被卡住時也會恢復
+    this.hotspotReactTimer = this.time.delayedCall(RAIN_CURL_DURATION_MS + 4000, () => this.finishHotspotReaction());
+    const x = Math.min(this.getFloorMinX() + 6, this.walkMaxX);
+    const y = Phaser.Math.Clamp(this.bedY - 4, this.walkMinY, this.walkMaxY);
+    this.walkTo(
+      x,
+      y,
+      () => {
+        if (!this.isHotspotReacting) return;
+        this.setPetVisual('pet', 7);
+        this.petSprite.setFlipX(true); // 面向左邊的小窩
+        this.hotspotReactTimer?.remove();
+        this.hotspotReactTimer = this.time.delayedCall(RAIN_CURL_DURATION_MS, () => this.finishHotspotReaction());
+      },
+      { allowBackView: false }
+    );
   }
 
   /** 每 4 秒檢查：跨年夜窗外放煙火時跑去窗邊看（當年第一次很快就會去，有獎勵） */
@@ -2598,10 +2673,11 @@ export class RoomScene extends Phaser.Scene {
   }
 
   /**
-   * 走到窗戶下方背對鏡頭看窗外（下雪、煙火）、搖尾巴，抵達時呼叫 claim 領當天／當年第一次的獎勵。
+   * 走到窗戶下方背對鏡頭看窗外（天氣、煙火）、搖尾巴，抵達時呼叫 claim 領當天／當年第一次的獎勵；
+   * 看完後呼叫 after（沒給就回去閒晃）。
    * 沿用熱點反應的狀態（isHotspotReacting），所以照顧動作、丟玩具等都能直接打斷，結束後回到閒晃。
    */
-  private watchOutWindow(windowLogicalX: number, claim: () => ActionResult): void {
+  private watchOutWindow(windowLogicalX: number, claim: () => ActionResult, after?: () => void): void {
     this.clearAttentionBubble();
     this.wanderTimer?.remove();
     this.isHotspotReacting = true;
@@ -2636,7 +2712,9 @@ export class RoomScene extends Phaser.Scene {
       }
 
       this.hotspotReactTimer?.remove();
-      this.hotspotReactTimer = this.time.delayedCall(SNOW_WATCH_DURATION_MS, () => this.finishHotspotReaction());
+      this.hotspotReactTimer = this.time.delayedCall(SNOW_WATCH_DURATION_MS, () =>
+        after ? after() : this.finishHotspotReaction()
+      );
     });
   }
 

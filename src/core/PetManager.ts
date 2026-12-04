@@ -30,11 +30,13 @@ import {
   DOG_GIFT_DAILY_LIMIT,
   DOG_GIFT_MIN_HAPPINESS,
   DOG_GIFT_UNFOUND_WEIGHT_MULTIPLIER,
+  GIFT_REPLY_PET_HAPPINESS,
+  GIFT_REPLY_TREAT_BONUS,
   getDogGift,
   isDogGiftDevForce,
   type DogGiftConfig
 } from '../data/dogGifts';
-import { SNOW_WATCH_REWARD } from '../data/weather';
+import { WEATHER_WATCH_REWARD, WEATHERS, type WeatherKind } from '../data/weather';
 import {
   FIREWORKS_WATCH_REWARD,
   getNewYearKey,
@@ -171,6 +173,7 @@ export class PetManager {
       walks: 0,
       miniGamesPlayed: 0,
       giftsReceived: 0,
+      giftReplies: 0,
       hotspotsFound: [],
       maxCoins: 0,
       loginStreak: 0,
@@ -194,6 +197,7 @@ export class PetManager {
       walks: num(r.walks),
       miniGamesPlayed: num(r.miniGamesPlayed),
       giftsReceived: num(r.giftsReceived),
+      giftReplies: num(r.giftReplies),
       hotspotsFound: Array.isArray(r.hotspotsFound)
         ? r.hotspotsFound.filter((id): id is string => typeof id === 'string')
         : [],
@@ -306,7 +310,7 @@ export class PetManager {
       lastDogGiftAt: 0,
       foundDogGifts: [],
       dogGiftCounts: {},
-      snowWatchDate: '',
+      weatherWatchDate: '',
       redEnvelopeYear: 0,
       fireworksWatchYear: 0
     };
@@ -495,7 +499,13 @@ export class PetManager {
           ? raw.foundDogGifts.filter((id): id is string => typeof id === 'string')
           : [],
         dogGiftCounts: this.sanitizeDogGiftCounts(raw.dogGiftCounts, raw.foundDogGifts),
-        snowWatchDate: typeof raw.snowWatchDate === 'string' ? raw.snowWatchDate : '',
+        // 舊版欄位名稱為 snowWatchDate
+        weatherWatchDate:
+          typeof raw.weatherWatchDate === 'string'
+            ? raw.weatherWatchDate
+            : typeof (raw as { snowWatchDate?: unknown }).snowWatchDate === 'string'
+              ? String((raw as { snowWatchDate?: unknown }).snowWatchDate)
+              : '',
         redEnvelopeYear: typeof raw.redEnvelopeYear === 'number' ? raw.redEnvelopeYear : 0,
         fireworksWatchYear: typeof raw.fireworksWatchYear === 'number' ? raw.fireworksWatchYear : 0
       };
@@ -1427,20 +1437,52 @@ export class PetManager {
     };
   }
 
-  // ==================== ❄️ 窗外下雪 ====================
-
-  /** 今天還沒領過看雪獎勵 */
-  isSnowWatchRewardAvailable(): boolean {
-    return this.state.snowWatchDate !== this.getTodayKey();
+  /**
+   * 收下禮物後回應狗狗：摸摸牠（心情 +5）或回送一塊蜂蜜起司餅乾（吃餅乾效果 + 感謝心情 +5）。
+   * 回送成功時 triggerRoomAction = 'feed'，房間會播放吃東西動畫。
+   */
+  replyDogGift(choice: 'pet' | 'treat'): ActionResult {
+    if (choice === 'treat') {
+      if (this.state.inventory.dogBiscuit <= 0) {
+        return { success: false, message: '🍪 背包裡沒有蜂蜜起司餅乾了，可以到商店買喔！' };
+      }
+      const res = this.useInventoryItem('dogBiscuit');
+      if (!res.success) return res;
+      this.state.happiness = this.clamp(this.state.happiness + GIFT_REPLY_TREAT_BONUS);
+      this.state.stats.giftReplies += 1;
+      void this.save();
+      this.notify();
+      return {
+        ...res,
+        floatingTexts: [{ text: `+${GIFT_REPLY_TREAT_BONUS} 心情`, tone: 'good' }],
+        message: `🍪 回送一塊蜂蜜起司餅乾當謝禮！狗狗咔滋咔滋吃得好開心（感謝加成：心情再 +${GIFT_REPLY_TREAT_BONUS}）`
+      };
+    }
+    this.state.happiness = this.clamp(this.state.happiness + GIFT_REPLY_PET_HAPPINESS);
+    this.state.stats.giftReplies += 1;
+    void this.save();
+    this.notify();
+    return {
+      success: true,
+      floatingTexts: [{ text: `+${GIFT_REPLY_PET_HAPPINESS} 心情`, tone: 'good' }],
+      message: `🤚 摸摸狗狗說謝謝！牠開心得吐舌頭搖尾巴（心情 +${GIFT_REPLY_PET_HAPPINESS}）`
+    };
   }
 
-  /** 下雪天狗狗第一次跑到窗邊看雪：每天一次小獎勵 */
-  claimSnowWatch(): ActionResult {
-    if (!this.isSnowWatchRewardAvailable()) {
-      return { success: false, message: '❄️ 狗狗又跑到窗邊看雪了，看得好入迷～' };
+  // ==================== 🌦️ 窗外天氣 ====================
+
+  /** 今天還沒領過看天氣獎勵 */
+  isWeatherWatchRewardAvailable(): boolean {
+    return this.state.weatherWatchDate !== this.getTodayKey();
+  }
+
+  /** 下雪、下雨或櫻花天狗狗第一次跑到窗邊看：每天一次小獎勵 */
+  claimWeatherWatch(kind: WeatherKind): ActionResult {
+    if (!this.isWeatherWatchRewardAvailable()) {
+      return { success: false, message: '' };
     }
-    this.state.snowWatchDate = this.getTodayKey();
-    const { coins, happiness } = SNOW_WATCH_REWARD;
+    this.state.weatherWatchDate = this.getTodayKey();
+    const { coins, happiness } = WEATHER_WATCH_REWARD;
     this.state.coins += coins;
     this.state.happiness = this.clamp(this.state.happiness + happiness);
     void this.save();
@@ -1451,7 +1493,7 @@ export class PetManager {
         { text: `+${coins} 🪙`, tone: 'coin' },
         { text: `+${happiness} 心情`, tone: 'good' }
       ],
-      message: `❄️ 下雪了！狗狗趴在窗邊看雪看得好入迷（今日首次 +${coins} 🪙）`
+      message: WEATHERS[kind].firstWatchMessage(coins)
     };
   }
 

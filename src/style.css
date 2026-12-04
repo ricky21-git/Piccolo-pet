@@ -2233,6 +2233,17 @@ body {
   font-size: 13px;
 }
 
+/* 回應狗狗禮物：放在畫面下方，避免和上方的訊息提示重疊 */
+.gift-reply {
+  top: auto;
+  bottom: 16px;
+}
+
+.gift-reply .mg-action-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* 小遊戲角色台詞泡泡：用 left / bottom 讓左下角對齊錨點（不用 transform，避免和彈出動畫衝突） */
 .mg-quote {
   position: absolute;

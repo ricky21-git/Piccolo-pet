@@ -51,6 +51,11 @@ export const DOG_GIFTS: readonly DogGiftConfig[] = [
 /** 還沒收過的種類抽中權重加倍，收集比較不會卡在最後幾種 */
 export const DOG_GIFT_UNFOUND_WEIGHT_MULTIPLIER = 2;
 
+/** 收下禮物後「摸摸牠」的心情回饋 */
+export const GIFT_REPLY_PET_HAPPINESS = 5;
+/** 收下禮物後「回送餅乾」在餅乾效果之外額外的感謝心情 */
+export const GIFT_REPLY_TREAT_BONUS = 5;
+
 /** 每天最多叼來幾次 */
 export const DOG_GIFT_DAILY_LIMIT = 3;
 /** 兩次之間至少間隔 */
