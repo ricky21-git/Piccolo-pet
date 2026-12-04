@@ -15,6 +15,7 @@ import { DayNightSystem, type TimePeriod } from '../systems/DayNightSystem';
 import { RoomHotspotSystem, type HotspotBounds } from '../systems/RoomHotspotSystem';
 import { HolidayDecorSystem } from '../systems/HolidayDecorSystem';
 import { FetchToy } from '../systems/FetchToySystem';
+import { getDogGiftTextureKey, isDogGiftDevForce } from '../../data/dogGifts';
 import type { RoomHotspotConfig } from '../../data/roomHotspots';
 import { getRoomThemeConfig, type RoomThemeId } from '../../data/rooms';
 import { getMiniGameConfig, isMiniGameId, type MiniGameId } from '../../data/miniGames';
@@ -32,6 +33,10 @@ const WAKE_UP_CLEAR_X = 222;
 const THOUGHT_BUBBLE_OFFSET_Y = 134;
 /** 閒逛時狗狗中心與左側小窩中心至少保持的水平距離，避免站進小窩裡 */
 const BED_CLEARANCE_X = 92;
+/** 狗狗叼禮物：每 4 秒檢查一次，符合條件時的觸發機率（平均約 2 分多鐘） */
+const DOG_GIFT_CHECK_CHANCE = 0.03;
+/** 禮物在畫面上的寬度（世界座標） */
+const DOG_GIFT_DISPLAY_WIDTH = 26;
 /** 丟玩具：滑動距離至少幾像素、多久內放開才算丟出 */
 const FETCH_MIN_SWIPE = 40;
 const FETCH_MAX_SWIPE_MS = 700;
@@ -174,6 +179,12 @@ export class RoomScene extends Phaser.Scene {
   private fetchSafetyTimer?: Phaser.Time.TimerEvent;
   private fetchRefusalToastAt = 0;
 
+  // 🎁 狗狗主動叼來的小禮物（叼著走 → 放在主人面前等點收）
+  private isPresentingGift = false;
+  private dogGiftItem?: FetchToy;
+  private dogGiftId?: string;
+  private dogGiftSafetyTimer?: Phaser.Time.TimerEvent;
+
   // 🎁 聖誕禮物（12/24、12/25 狗狗叼來一份禮物）
   private christmasGift?: Phaser.GameObjects.Image;
   private christmasGiftTimer?: Phaser.Time.TimerEvent;
@@ -244,7 +255,10 @@ export class RoomScene extends Phaser.Scene {
     this.christmasGiftTimer = this.time.addEvent({
       delay: 4000,
       loop: true,
-      callback: () => this.maybePresentChristmasGift()
+      callback: () => {
+        this.maybePresentChristmasGift();
+        this.maybePresentDogGift();
+      }
     });
 
     // 5. 訂閱 PetManager 狀態變化
@@ -304,6 +318,7 @@ export class RoomScene extends Phaser.Scene {
     this.syncBedDepth();
     this.holidayDecor?.update();
     this.fetchToy?.update();
+    this.dogGiftItem?.update();
     if (this.hotspotSystem && this.petManager) {
       const state = this.petManager.getState();
       this.hotspotSystem.update(!state.isSleeping && !this.isBathingMode);
@@ -333,6 +348,9 @@ export class RoomScene extends Phaser.Scene {
     this.isFetching = false;
     this.fetchToy = undefined;
     this.fetchSwipe = undefined;
+    this.isPresentingGift = false;
+    this.dogGiftItem = undefined;
+    this.dogGiftId = undefined;
     this.christmasGift = undefined;
     this.floorBoundsKey = '';
     this.thoughtType = 'none';
@@ -362,6 +380,9 @@ export class RoomScene extends Phaser.Scene {
     this.fetchSafetyTimer?.remove();
     this.fetchToy?.destroy();
     this.fetchToy = undefined;
+    this.dogGiftSafetyTimer?.remove();
+    this.dogGiftItem?.destroy();
+    this.dogGiftItem = undefined;
     this.thoughtHappyTimer?.remove();
     this.thoughtBlinkTween?.stop();
     this.castleSparkleTimer?.remove();
@@ -820,7 +841,7 @@ export class RoomScene extends Phaser.Scene {
         this.lastScrubY = pointer.worldY;
         return;
       }
-      if (this.isPlayingAction || this.isPoopSequence || this.isFetching) return;
+      if (this.isPlayingAction || this.isPoopSequence || this.isFetching || this.isPresentingGift) return;
 
       this.isPointerOnPet = true;
       this.isHoldPetting = false;
@@ -1057,7 +1078,8 @@ export class RoomScene extends Phaser.Scene {
       !this.isHoldPetting &&
       !this.isWalkingToBed &&
       !this.isHotspotReacting &&
-      !this.isFetching
+      !this.isFetching &&
+      !this.isPresentingGift
     );
   }
 
@@ -1554,8 +1576,8 @@ export class RoomScene extends Phaser.Scene {
     this.syncRobotVacuum(state);
     this.syncThoughtBubble(state);
 
-    if (this.isFetching && (mood !== 'normal' || state.isLonely)) {
-      this.cancelFetch();
+    if ((this.isFetching || this.isPresentingGift) && (mood !== 'normal' || state.isLonely)) {
+      this.interruptCarrying();
     }
 
     if (mood !== 'normal') {
@@ -1573,6 +1595,7 @@ export class RoomScene extends Phaser.Scene {
       !this.isHoldPetting &&
       !this.isWalkingToBed &&
       !this.isFetching &&
+      !this.isPresentingGift &&
       !this.walkTween
     ) {
       // 剛開啟網頁時若原本就是睡眠狀態，直接讓狗狗睡在小窩上
@@ -1778,7 +1801,7 @@ export class RoomScene extends Phaser.Scene {
 
   private handleExternalAction(action: PetActionType): void {
     // 任何照顧動作都會打斷丟玩具追逐
-    this.cancelFetch();
+    this.interruptCarrying();
     if (action === 'sleep') {
       this.exitBathMode(false);
       this.stopHoldPetting();
@@ -2009,6 +2032,7 @@ export class RoomScene extends Phaser.Scene {
       !this.isHoldPetting &&
       !this.isWalkingToBed &&
       !this.isFetching &&
+      !this.isPresentingGift &&
       !this.petManager.getState().isLonely;
     if (!canReact) return;
 
@@ -2107,7 +2131,7 @@ export class RoomScene extends Phaser.Scene {
   }
 
   private throwFetchToy(sx: number, sy: number, dirX: number, dirY: number, swipeLen: number): void {
-    if (this.isFetching || this.isBathingMode || this.isPlayingAction || this.isPoopSequence) return;
+    if (this.isFetching || this.isPresentingGift || this.isBathingMode || this.isPlayingAction || this.isPoopSequence) return;
     if (this.isWalkingToBed || this.isHoldPetting) return;
 
     const refusal =
@@ -2345,6 +2369,151 @@ export class RoomScene extends Phaser.Scene {
     };
   }
 
+  /** 中斷所有「叼著東西走」的行為（丟玩具追逐、叼禮物）；照顧動作、才藝、甩毛等會呼叫 */
+  private interruptCarrying(): void {
+    this.cancelFetch();
+    this.cancelDogGiftPresentation();
+  }
+
+  // ==================== 🎁 狗狗主動叼來小禮物 ====================
+
+  /** 每 4 秒檢查：心情好又有空時，偶爾去牆邊叼一個小禮物回來送主人 */
+  private maybePresentDogGift(): void {
+    if (!this.petManager || this.isPresentingGift || this.dogGiftItem?.active || this.christmasGift?.active) return;
+    if (!this.canWander() || this.isSeekingAttention || this.isNightWhisperActive) return;
+    if (!this.petManager.canPresentDogGift()) return;
+    if (!isDogGiftDevForce() && Math.random() > DOG_GIFT_CHECK_CHANCE) return;
+
+    const gift = this.petManager.takeDogGift();
+    this.isPresentingGift = true;
+    this.wanderTimer?.remove();
+    this.clearAttentionBubble();
+    this.dogGiftSafetyTimer?.remove();
+    this.dogGiftSafetyTimer = this.time.delayedCall(14000, () => this.cancelDogGiftPresentation());
+
+    // 1. 小跑到牆邊找東西
+    const spot = {
+      x: Phaser.Math.Between(this.getFloorMinX(), this.walkMaxX),
+      y: this.walkMinY + Phaser.Math.Between(0, 10)
+    };
+    this.walkTo(
+      spot.x,
+      spot.y,
+      () => {
+        if (!this.isPresentingGift) return;
+        // 2. 低頭聞一聞
+        this.tweens.add({
+          targets: this.petSprite,
+          angle: { from: -5, to: 5 },
+          duration: 180,
+          yoyo: true,
+          repeat: 2,
+          onComplete: () => this.petSprite.setAngle(0)
+        });
+        this.time.delayedCall(800, () => {
+          if (!this.isPresentingGift) return;
+          // 3. 轉身叼起禮物
+          this.setFetchPose(0);
+          this.petSprite.setFlipX(this.isFacingRightFlip(this.petSprite.x < this.basePetX));
+          const mouth = this.getMouthWorld();
+          const item = new FetchToy(this, 'tennis', mouth, {
+            texture: getDogGiftTextureKey(gift.id),
+            width: DOG_GIFT_DISPLAY_WIDTH
+          });
+          this.dogGiftItem = item;
+          this.dogGiftId = gift.id;
+          this.soundManager?.playPop();
+          item.pickUp(
+            () => this.getMouthWorld(),
+            () => this.time.delayedCall(250, () => this.carryDogGiftToOwner(item))
+          );
+        });
+      },
+      { msPerPx: 8 }
+    );
+  }
+
+  /** 叼著禮物跑到主人面前放下，搖尾巴等主人收 */
+  private carryDogGiftToOwner(item: FetchToy): void {
+    if (!this.isPresentingGift || this.dogGiftItem !== item) return;
+    const targetX = Phaser.Math.Clamp(
+      this.basePetX + Phaser.Math.Between(-24, 24),
+      this.getFloorMinX(),
+      this.walkMaxX - 30
+    );
+    this.walkTo(
+      targetX,
+      this.frontPetY,
+      () => {
+        if (!this.isPresentingGift || this.dogGiftItem !== item) return;
+        // 面向右邊放下（左邊是小窩）
+        this.setFetchPose(0);
+        this.petSprite.setFlipX(this.isFacingRightFlip(true));
+        const mouth = this.getMouthWorld();
+        const bounds = this.getFetchToyBounds();
+        item.drop(
+          { x: Phaser.Math.Clamp(mouth.x + 16, bounds.minX, bounds.maxX), y: this.petSprite.y + 8 },
+          () => {
+            if (this.dogGiftItem !== item) return;
+            this.isPresentingGift = false;
+            this.dogGiftSafetyTimer?.remove();
+            item.makeTappable(() => this.collectDogGift());
+            if (isDogGiftDevForce()) {
+              const p = item.spritePosition;
+              console.info(`[DEV] 小禮物放在 (${Math.round(p.x)}, ${Math.round(p.y)})`);
+            }
+            this.setFetchPose(1);
+            this.soundManager?.playHappyBark();
+            this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 106, 3);
+            this.onToast?.('🎁 狗狗叼來一個小禮物送你！點一下收下吧');
+            this.time.delayedCall(1200, () => {
+              if (this.canWander()) this.applyMoodAnimation(this.currentMood, false);
+            });
+            this.scheduleNextWander(6000);
+          }
+        );
+      },
+      { msPerPx: 9, frame: 0, allowBackView: false }
+    );
+  }
+
+  private collectDogGift(): void {
+    const item = this.dogGiftItem;
+    const id = this.dogGiftId;
+    this.dogGiftItem = undefined;
+    this.dogGiftId = undefined;
+    if (!item || !id) return;
+    const res = this.petManager.claimDogGift(id);
+    const at = item.spritePosition;
+    item.collect();
+    if (!res.success) return;
+    this.soundManager?.playPop(true);
+    this.soundManager?.playHappy();
+    (res.floatingTexts ?? []).forEach((ft, i) =>
+      this.time.delayedCall(i * 180, () => showSceneFloatingText(this, at.x, at.y - 18 - i * 4, ft.text, ft.tone))
+    );
+    this.onToast?.(res.message);
+  }
+
+  /** 叼禮物途中被打斷：禮物消失（還沒放下的那份不會補發） */
+  private cancelDogGiftPresentation(): void {
+    if (!this.isPresentingGift) return;
+    this.isPresentingGift = false;
+    this.dogGiftSafetyTimer?.remove();
+    this.dogGiftItem?.fadeOut();
+    this.dogGiftItem = undefined;
+    this.dogGiftId = undefined;
+    this.walkTween?.stop();
+    this.walkTween = undefined;
+    this.walkHopTween?.stop();
+    this.walkHopTween = undefined;
+    this.petSprite.setAngle(0);
+    if (this.canWander()) {
+      this.applyMoodAnimation(this.currentMood, false);
+      this.scheduleNextWander(3000);
+    }
+  }
+
   // ==================== 🎁 聖誕禮物 ====================
 
   /** 聖誕禮物日每 4 秒檢查一次：狗狗醒著、沒在忙時走到前面放下禮物 */
@@ -2436,7 +2605,7 @@ export class RoomScene extends Phaser.Scene {
 
   private handleTrainSkill(skillId: SkillId): void {
     if (this.isPlayingAction || this.isPoopSequence || this.isBathingMode) return;
-    this.cancelFetch();
+    this.interruptCarrying();
     this.playSkillPerformance(skillId, false);
   }
 
@@ -2543,7 +2712,7 @@ export class RoomScene extends Phaser.Scene {
 
     this.time.delayedCall(1200, () => {
       if (!this.scene.isActive()) return;
-      this.cancelFetch();
+      this.interruptCarrying();
       this.isNightWhisperActive = true;
       this.stopAllPetTweens();
       this.petSprite.anims.stop();
@@ -2564,7 +2733,7 @@ export class RoomScene extends Phaser.Scene {
   /** 手機搖一搖（或雙擊背景）：狗狗快速左右晃動甩毛，每日最多 3 次甩出 3~8 金幣 */
   private handleShakePet(): void {
     if (this.isPlayingAction || this.isBathingMode || this.isPoopSequence) return;
-    this.cancelFetch();
+    this.interruptCarrying();
     const res = this.petManager.triggerShakeFuzz();
     this.onToast?.(res.message);
     if (!res.success) {

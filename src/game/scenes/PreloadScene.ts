@@ -8,6 +8,7 @@ import {
 import { registerTransparentSpriteSheet } from '../../utils/SpriteProcessor';
 import { finalizeOutfitSheets, preloadOutfitSheets } from '../../managers/OutfitManager';
 import { ROOM_THEMES } from '../../data/rooms';
+import { DOG_GIFTS, getDogGiftAssetPath, getDogGiftTextureKey } from '../../data/dogGifts';
 
 /** 節日活動貼圖 [key, 路徑] */
 const HOLIDAY_TEXTURES: ReadonlyArray<[string, string]> = [
@@ -16,7 +17,11 @@ const HOLIDAY_TEXTURES: ReadonlyArray<[string, string]> = [
 ];
 
 /** 房間丟玩具追逐用的玩具貼圖 [key, 路徑]（見 scripts/process_toys.py） */
-const TOY_TEXTURES: ReadonlyArray<[string, string]> = [['toy_squeaky_bone', 'assets/toys/squeaky_bone.png']];
+const TOY_TEXTURES: ReadonlyArray<[string, string]> = [
+  ['toy_squeaky_bone', 'assets/toys/squeaky_bone.png'],
+  // 狗狗主動叼來的小禮物
+  ...DOG_GIFTS.map((g): [string, string] => [getDogGiftTextureKey(g.id), getDogGiftAssetPath(g.id)])
+];
 
 /**
  * 預載場景：

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import type { FetchToyId } from '../../types/pet';
+import { isPointerOnCanvas } from '../config';
 
 /** 玩具在畫面上的寬度（世界座標） */
 const TOY_DISPLAY_WIDTH: Record<FetchToyId, number> = {
@@ -40,22 +41,35 @@ export class FetchToy {
   /** 玩具目前所在的地面點（影子位置） */
   private ground: Point;
 
-  constructor(scene: Phaser.Scene, toyId: FetchToyId, start: Point) {
+  /**
+   * @param visual 改用其他貼圖（例如狗狗叼來的小禮物）；給了就不套用玩具的特殊效果
+   */
+  constructor(
+    scene: Phaser.Scene,
+    toyId: FetchToyId,
+    start: Point,
+    visual?: { texture: string; width: number }
+  ) {
     this.scene = scene;
     this.toyId = toyId;
     this.ground = { ...start };
-    this.sprite =
-      toyId === 'squeaky'
-        ? scene.add.image(start.x, start.y, 'toy_squeaky_bone')
-        : scene.add.image(start.x, start.y, 'items', 2);
-    this.baseScale = TOY_DISPLAY_WIDTH[toyId] / this.sprite.width;
+    if (visual) {
+      this.sprite = scene.add.image(start.x, start.y, visual.texture);
+    } else {
+      this.sprite =
+        toyId === 'squeaky'
+          ? scene.add.image(start.x, start.y, 'toy_squeaky_bone')
+          : scene.add.image(start.x, start.y, 'items', 2);
+    }
+    const width = visual?.width ?? TOY_DISPLAY_WIDTH[toyId];
+    this.baseScale = width / this.sprite.width;
     this.sprite.setScale(this.baseScale).setDepth(31);
-    if (toyId === 'golden') {
+    if (!visual && toyId === 'golden') {
       this.sprite.setTint(0xffd700);
       this.trailTimer = scene.time.addEvent({ delay: 80, loop: true, callback: () => this.spawnStar() });
     }
     this.shadow = scene.add
-      .ellipse(start.x, start.y, TOY_DISPLAY_WIDTH[toyId] * 0.9, 6, 0x000000, 0.22)
+      .ellipse(start.x, start.y, width * 0.9, 6, 0x000000, 0.22)
       .setDepth(10)
       .setVisible(false);
   }
@@ -184,6 +198,46 @@ export class FetchToy {
         onDone();
       }
     });
+  }
+
+  /** 放在地上等主人點：輕輕上下彈跳提示，點到時呼叫 onTap（只接受直接點在畫布上） */
+  makeTappable(onTap: () => void): void {
+    this.sprite.setInteractive({ useHandCursor: true }).setDepth(30);
+    const baseY = this.sprite.y;
+    this.motion = this.scene.tweens.add({
+      targets: this.sprite,
+      y: baseY - 5,
+      duration: 520,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut'
+    });
+    this.sprite.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (!isPointerOnCanvas(this.scene, pointer)) return;
+      this.sprite.removeAllListeners('pointerdown');
+      this.sprite.disableInteractive();
+      onTap();
+    });
+  }
+
+  /** 收下：往上飄並淡出 */
+  collect(): void {
+    this.motion?.stop();
+    this.shadow.setVisible(false);
+    this.scene.tweens.add({
+      targets: this.sprite,
+      y: this.sprite.y - 36,
+      alpha: 0,
+      scale: this.baseScale * 1.4,
+      duration: 480,
+      ease: 'Quad.easeOut',
+      onComplete: () => this.destroy()
+    });
+  }
+
+  /** 世界座標（飄字用） */
+  get spritePosition(): Point {
+    return { x: this.sprite.x, y: this.sprite.y };
   }
 
   /** 每幀呼叫：被叼著時跟著狗狗嘴巴移動 */

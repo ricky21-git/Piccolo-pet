@@ -245,6 +245,14 @@ export interface PetState {
   stats: LifetimeStats;
   /** 已領取獎勵的獎章 ID */
   claimedBadges: string[];
+  /** 狗狗叼禮物計數所屬日期 (YYYY-MM-DD) */
+  dogGiftDate: string;
+  /** 今日狗狗已叼來禮物的次數 */
+  dogGiftCountToday: number;
+  /** 上次狗狗叼來禮物的時間戳記 (ms) */
+  lastDogGiftAt: number;
+  /** 收過的狗狗小禮物種類 ID */
+  foundDogGifts: string[];
 }
 
 /** 終身累計統計：獎章牆用，只增不減 */
@@ -256,6 +264,8 @@ export interface LifetimeStats {
   fetches: number;
   walks: number;
   miniGamesPlayed: number;
+  /** 收下狗狗叼來的小禮物次數 */
+  giftsReceived: number;
   /** 曾經發現過的房間熱點 ID（不分日期） */
   hotspotsFound: string[];
   /** 曾經同時持有的最多金幣 */

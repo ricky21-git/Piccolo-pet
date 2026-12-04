@@ -5,6 +5,7 @@ import { OUTFIT_CONFIGS } from './outfits';
 import { ROOM_HOTSPOTS } from './roomHotspots';
 import { ROOM_THEMES } from './rooms';
 import { getRunBuddyCandidates } from './runBuddies';
+import { DOG_GIFTS } from './dogGifts';
 
 /** 獎章分類（獎章牆的分區） */
 export type BadgeGroup = 'companion' | 'care' | 'play' | 'explore' | 'collect';
@@ -47,6 +48,7 @@ const TOTAL_MINI_GAMES = MINI_GAME_CONFIGS.length;
 const TOTAL_RUN_BUDDIES = getRunBuddyCandidates().length;
 const HOTSPOT_IDS = new Set(ROOM_HOTSPOTS.map((h) => h.id));
 const MINI_GAME_IDS = new Set<string>(MINI_GAME_CONFIGS.map((g) => g.id));
+const DOG_GIFT_IDS = new Set(DOG_GIFTS.map((g) => g.id));
 
 export const BADGE_CONFIGS: readonly BadgeConfig[] = [
   // ==================== 💞 陪伴 ====================
@@ -357,6 +359,26 @@ export const BADGE_CONFIGS: readonly BadgeConfig[] = [
     target: 5,
     reward: 200,
     progress: (c) => Object.values(c.state.unlockedItems).filter(Boolean).length
+  },
+  {
+    id: 'gift_10',
+    group: 'collect',
+    icon: '🎀',
+    name: '狗狗的心意',
+    description: '收下狗狗叼來的小禮物 10 次',
+    target: 10,
+    reward: 40,
+    progress: (c) => c.state.stats.giftsReceived
+  },
+  {
+    id: 'gift_all',
+    group: 'collect',
+    icon: '💎',
+    name: '小寶藏收藏家',
+    description: `收集全部 ${DOG_GIFTS.length} 種狗狗小禮物`,
+    target: DOG_GIFTS.length,
+    reward: 120,
+    progress: (c) => c.state.foundDogGifts.filter((id) => DOG_GIFT_IDS.has(id)).length
   },
   {
     id: 'coins_1000',

@@ -24,6 +24,15 @@ import type {
   BadgeStatus
 } from '../types/pet';
 import { BADGE_CONFIGS, getBadgeConfig } from '../data/badges';
+import {
+  DOG_GIFTS,
+  DOG_GIFT_COOLDOWN_MS,
+  DOG_GIFT_DAILY_LIMIT,
+  DOG_GIFT_MIN_HAPPINESS,
+  getDogGift,
+  isDogGiftDevForce,
+  type DogGiftConfig
+} from '../data/dogGifts';
 import { StorageService } from './StorageService';
 import { getRoomHotspot } from '../data/roomHotspots';
 import { getActiveHoliday, isChristmasGiftDay } from '../data/holidays';
@@ -152,6 +161,7 @@ export class PetManager {
       fetches: 0,
       walks: 0,
       miniGamesPlayed: 0,
+      giftsReceived: 0,
       hotspotsFound: [],
       maxCoins: 0,
       loginStreak: 0,
@@ -174,6 +184,7 @@ export class PetManager {
       fetches: num(r.fetches),
       walks: num(r.walks),
       miniGamesPlayed: num(r.miniGamesPlayed),
+      giftsReceived: num(r.giftsReceived),
       hotspotsFound: Array.isArray(r.hotspotsFound)
         ? r.hotspotsFound.filter((id): id is string => typeof id === 'string')
         : [],
@@ -280,7 +291,11 @@ export class PetManager {
       fetchDate: '',
       fetchCountToday: 0,
       stats: this.createDefaultStats(),
-      claimedBadges: []
+      claimedBadges: [],
+      dogGiftDate: '',
+      dogGiftCountToday: 0,
+      lastDogGiftAt: 0,
+      foundDogGifts: []
     };
   }
 
@@ -458,6 +473,13 @@ export class PetManager {
         stats: this.sanitizeStats(raw.stats),
         claimedBadges: Array.isArray(raw.claimedBadges)
           ? raw.claimedBadges.filter((id): id is string => typeof id === 'string')
+          : [],
+        dogGiftDate: typeof raw.dogGiftDate === 'string' ? raw.dogGiftDate : '',
+        dogGiftCountToday:
+          typeof raw.dogGiftCountToday === 'number' ? Math.max(0, Math.floor(raw.dogGiftCountToday)) : 0,
+        lastDogGiftAt: typeof raw.lastDogGiftAt === 'number' ? raw.lastDogGiftAt : 0,
+        foundDogGifts: Array.isArray(raw.foundDogGifts)
+          ? raw.foundDogGifts.filter((id): id is string => typeof id === 'string')
           : []
       };
 
@@ -926,7 +948,8 @@ export class PetManager {
       unlockedOutfits: [...(this.state.unlockedOutfits ?? ['none'])],
       miniGameBest: { ...(this.state.miniGameBest ?? {}) },
       stats: { ...this.state.stats, hotspotsFound: [...this.state.stats.hotspotsFound] },
-      claimedBadges: [...this.state.claimedBadges]
+      claimedBadges: [...this.state.claimedBadges],
+      foundDogGifts: [...this.state.foundDogGifts]
     };
   }
 
@@ -1296,6 +1319,74 @@ export class PetManager {
       message = `叼回來了！今天前 ${FETCH_DAILY_COIN_LIMIT} 次叼回有金幣獎勵 🪙`;
     }
     return { success: true, floatingTexts, message };
+  }
+
+  // ==================== 🎁 狗狗主動叼來小禮物 ====================
+
+  /** 狗狗現在會不會想叼禮物來（醒著、心情好、今天還沒送完、距上次夠久） */
+  canPresentDogGift(now = Date.now()): boolean {
+    const s = this.state;
+    if (s.isSleeping || s.isLonely || s.health < 30 || s.happiness < DOG_GIFT_MIN_HAPPINESS) return false;
+    if (isDogGiftDevForce()) return true;
+    const todayCount = s.dogGiftDate === this.getTodayKey() ? s.dogGiftCountToday : 0;
+    return todayCount < DOG_GIFT_DAILY_LIMIT && now - s.lastDogGiftAt >= DOG_GIFT_COOLDOWN_MS;
+  }
+
+  /** 依權重抽一個禮物，並記下今天送了一次（放下前就計數，重開也不會一直送） */
+  takeDogGift(): DogGiftConfig {
+    const total = DOG_GIFTS.reduce((sum, g) => sum + g.weight, 0);
+    let roll = Math.random() * total;
+    let pick = DOG_GIFTS[0];
+    for (const g of DOG_GIFTS) {
+      roll -= g.weight;
+      if (roll < 0) {
+        pick = g;
+        break;
+      }
+    }
+    const today = this.getTodayKey();
+    if (this.state.dogGiftDate !== today) {
+      this.state.dogGiftDate = today;
+      this.state.dogGiftCountToday = 0;
+    }
+    this.state.dogGiftCountToday += 1;
+    this.state.lastDogGiftAt = Date.now();
+    void this.save();
+    return pick;
+  }
+
+  /** 收下狗狗叼來的禮物 */
+  claimDogGift(giftId: string): ActionResult {
+    const gift = getDogGift(giftId);
+    if (!gift) return { success: false, message: '' };
+    const isNew = !this.state.foundDogGifts.includes(gift.id);
+    if (isNew) this.state.foundDogGifts.push(gift.id);
+    this.state.stats.giftsReceived += 1;
+
+    const floatingTexts: NonNullable<ActionResult['floatingTexts']> = [];
+    const { coins, happiness, luckyBox } = gift.reward;
+    if (coins) {
+      this.state.coins += coins;
+      floatingTexts.push({ text: `+${coins} 🪙`, tone: 'coin' });
+    }
+    if (happiness) {
+      this.state.happiness = this.clamp(this.state.happiness + happiness);
+      floatingTexts.push({ text: `+${happiness} 心情`, tone: 'good' });
+    }
+    if (luckyBox) {
+      this.state.inventory.luckyBox += luckyBox;
+      floatingTexts.push({ text: `+${luckyBox} 🎁`, tone: 'good' });
+    }
+    void this.save();
+    this.notify();
+
+    const extra = luckyBox ? `（${luckyBox} 個幸運扭蛋禮盒已放進背包）` : '';
+    const found = `（已收集 ${this.state.foundDogGifts.filter((id) => getDogGift(id)).length} / ${DOG_GIFTS.length} 種）`;
+    return {
+      success: true,
+      floatingTexts,
+      message: `${isNew ? '✨ 新發現！' : ''}收下狗狗送的 ${gift.icon} ${gift.name}${extra}${found}`
+    };
   }
 
   // ==================== 🏅 獎章牆 ====================
