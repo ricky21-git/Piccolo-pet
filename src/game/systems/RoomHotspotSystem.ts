@@ -9,6 +9,7 @@ import {
 } from '../../data/roomHotspots';
 import type { RoomThemeId } from '../../data/rooms';
 import type { DayNightSystem } from './DayNightSystem';
+import { isPointerOnCanvas } from '../config';
 
 /** 熱點在目前螢幕上的世界座標範圍 */
 export interface HotspotBounds {
@@ -200,7 +201,9 @@ export class RoomHotspotSystem {
         .zone(bounds.x, bounds.y, bounds.w, bounds.h)
         .setDepth(config.id === XMAS_TREE_HOTSPOT_ID ? ZONE_DEPTH + 1 : ZONE_DEPTH)
         .setInteractive({ useHandCursor: true });
-      zone.on('pointerdown', () => this.handleZoneTap(config, bounds));
+      zone.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        if (isPointerOnCanvas(this.scene, pointer)) this.handleZoneTap(config, bounds);
+      });
 
       const hint = this.scene.add
         .image(

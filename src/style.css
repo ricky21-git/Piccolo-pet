@@ -145,7 +145,7 @@ body {
 .hud-quick-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   margin-bottom: 8px;
   padding: 0 2px;
 }
@@ -1830,6 +1830,73 @@ body {
   color: #6d4c41;
 }
 
+
+/* ==================== 🏅 獎章牆 ==================== */
+.badge-card {
+  gap: 2px;
+}
+
+.badge-icon {
+  font-size: 30px;
+  line-height: 1.1;
+  margin-bottom: 2px;
+}
+
+.badge-card.is-locked .badge-icon {
+  filter: grayscale(1) opacity(0.45);
+}
+
+.badge-card.is-claimable {
+  background: #fff6d0;
+  border-color: #d4961a;
+  box-shadow: 0 0 0 2px #f6c945, 0 2px 0 rgba(62, 39, 35, 0.2);
+}
+
+.badge-card.is-claimed {
+  background: #f2fbef;
+  border-color: #4c9a52;
+}
+
+.badge-progress {
+  width: 100%;
+  height: 7px;
+  margin-top: 5px;
+  background: #e6dac2;
+  border: 1.5px solid #5d4037;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.badge-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f6c945, #f39c12);
+}
+
+.badge-card.is-claimed .badge-progress-fill {
+  background: #6cc070;
+}
+
+.badge-progress-text {
+  font-size: 10px;
+  font-weight: 800;
+  color: #7c5e46;
+}
+
+.badge-reward {
+  margin-top: 3px;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #a06a00;
+}
+
+.badge-card.is-claimed .badge-reward {
+  color: #2e7d32;
+}
+
+.badge-claim-btn {
+  margin-top: 4px;
+  width: 100%;
+}
 
 /* ==================== 出門選單（散步 / 一起跑步） ==================== */
 .outing-body {

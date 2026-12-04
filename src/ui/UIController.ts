@@ -41,6 +41,7 @@ import {
 } from '../data/outfits';
 import { OUTFIT_CHANGED_EVENT } from '../managers/OutfitManager';
 import { OUTFIT_SHEET_LAYOUT } from '../data/outfitSheetLayout';
+import { BADGE_CONFIGS, BADGE_GROUPS, getBadgeConfig } from '../data/badges';
 import {
   formatMiniGameStatDeltas,
   getMiniGameConfig,
@@ -137,6 +138,19 @@ export class UIController {
   private codexProgressPctEl = document.getElementById('codex-progress-pct')!;
   private codexProgressFillEl = document.getElementById('codex-progress-fill')!;
   private codexListEl = document.getElementById('codex-list')!;
+  private badgesBtn = document.getElementById('btn-badges')!;
+  private badgesMiniCountEl = document.getElementById('badges-mini-count')!;
+  private badgeDotEl = document.getElementById('badge-dot')!;
+  private badgesModal = document.getElementById('badges-modal')!;
+  private badgesBackdrop = document.getElementById('badges-backdrop')!;
+  private badgesCloseBtn = document.getElementById('btn-badges-close')!;
+  private badgesProgressTextEl = document.getElementById('badges-progress-text')!;
+  private badgesProgressPctEl = document.getElementById('badges-progress-pct')!;
+  private badgesProgressFillEl = document.getElementById('badges-progress-fill')!;
+  private badgesListEl = document.getElementById('badges-list')!;
+  /** 上次畫面更新時已達成的獎章（null = 尚未初始化，開遊戲時不跳通知） */
+  private knownAchievedBadges: Set<string> | null = null;
+  private badgesSignature = '';
   private settingsModal = document.getElementById('settings-modal')!;
   private settingsBackdrop = document.getElementById('settings-backdrop')!;
   private settingsCloseBtn = document.getElementById('btn-settings-close')!;
@@ -289,6 +303,7 @@ export class UIController {
     this.bindTrainingAndShake();
     this.bindDailyTasksAndSettings();
     this.bindCodexModal();
+    this.bindBadgesModal();
     this.setupInstallBanner();
 
     this.petManager.subscribe((state, mood) => {
@@ -338,6 +353,7 @@ export class UIController {
         this.closeShop();
         this.trainingModal.classList.add('hidden');
         this.codexModal.classList.add('hidden');
+        this.badgesModal.classList.add('hidden');
         this.wardrobeModal.classList.add('hidden');
       }
     });
@@ -761,6 +777,7 @@ export class UIController {
         this.closeOutingModal();
         this.trainingModal.classList.add('hidden');
         this.codexModal.classList.add('hidden');
+        this.badgesModal.classList.add('hidden');
         this.wardrobeModal.classList.add('hidden');
 
         const perk = info ? RUN_PERK_INFO[getRunBuddyTrait(info.buddyId).perk] : null;
@@ -1616,6 +1633,118 @@ export class UIController {
     this.updateRoomSwitchButton(state);
     this.updateTrainingUI(state);
     this.updateDailyTasksUI(state);
+    this.updateBadgesUI();
+  }
+
+  /** 獎章按鈕計數、紅點，以及新達成獎章的提示 */
+  private updateBadgesUI(): void {
+    const statuses = this.petManager.getBadgeStatuses();
+    const achieved = statuses.filter((b) => b.achieved);
+    const claimable = achieved.filter((b) => !b.claimed).length;
+    this.badgesMiniCountEl.textContent = `${achieved.length}/${statuses.length}`;
+    this.badgeDotEl.classList.toggle('hidden', claimable === 0);
+
+    const achievedIds = new Set(achieved.map((b) => b.id));
+    if (this.knownAchievedBadges) {
+      const fresh = achieved.filter((b) => !b.claimed && !this.knownAchievedBadges!.has(b.id));
+      if (fresh.length > 0) {
+        const first = getBadgeConfig(fresh[0].id);
+        if (first) {
+          const more = fresh.length > 1 ? ` 等 ${fresh.length} 個` : '';
+          // 延後一點，避免蓋掉觸發這次達成的動作訊息
+          window.setTimeout(() => {
+            this.showToast(`🏅 達成獎章「${first.icon} ${first.name}」${more}！到獎章牆領取獎勵吧`);
+            this.soundManager.playHappy();
+          }, 1400);
+        }
+      }
+    }
+    this.knownAchievedBadges = achievedIds;
+    // 只有內容真的變了才重繪，避免按下按鈕到放開之間元素被換掉而點不到
+    const signature = statuses.map((b) => `${b.progress}${b.claimed ? 'c' : ''}`).join(',');
+    if (signature !== this.badgesSignature) {
+      this.badgesSignature = signature;
+      if (!this.badgesModal.classList.contains('hidden')) this.renderBadges();
+    }
+  }
+
+  /** 綁定頂部「🏅 獎章」按鈕與獎章牆彈窗 */
+  private bindBadgesModal(): void {
+    const close = () => this.badgesModal.classList.add('hidden');
+    this.badgesBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      this.renderBadges();
+      this.badgesModal.classList.remove('hidden');
+    });
+    this.badgesBackdrop.addEventListener('click', close);
+    this.badgesCloseBtn.addEventListener('click', () => {
+      this.soundManager.playClick();
+      close();
+    });
+    this.badgesListEl.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-claim-badge]');
+      if (!btn) return;
+      const res = this.petManager.claimBadge(btn.dataset.claimBadge ?? '');
+      this.showToast(res.message);
+      if (res.success) {
+        this.soundManager.playHappy();
+        (res.floatingTexts ?? []).forEach((ft, i) =>
+          window.setTimeout(() => this.spawnFloatingText(ft.text, ft.tone, 0.5, 0.5 - i * 0.06), i * 130)
+        );
+      } else {
+        this.soundManager.playAlert();
+      }
+      this.renderBadges();
+    });
+  }
+
+  /** 渲染獎章牆：依分類分區，已達成可領取的排在最醒目的樣式 */
+  private renderBadges(): void {
+    const statuses = new Map(this.petManager.getBadgeStatuses().map((b) => [b.id, b]));
+    const total = BADGE_CONFIGS.length;
+    const achieved = [...statuses.values()].filter((b) => b.achieved).length;
+    const claimable = [...statuses.values()].filter((b) => b.achieved && !b.claimed).length;
+    const pct = total > 0 ? Math.round((achieved / total) * 100) : 0;
+    this.badgesProgressTextEl.textContent =
+      `已達成 ${achieved} / ${total} 個獎章` + (claimable > 0 ? `（${claimable} 個可領取）` : '');
+    this.badgesProgressPctEl.textContent = `${pct}%`;
+    this.badgesProgressFillEl.style.width = `${pct}%`;
+
+    this.badgesListEl.innerHTML = BADGE_GROUPS.map((group) => {
+      const items = BADGE_CONFIGS.filter((b) => b.group === group.key);
+      const groupDone = items.filter((b) => statuses.get(b.id)?.achieved).length;
+      const cards = items
+        .map((b) => {
+          const st = statuses.get(b.id)!;
+          const state = st.claimed ? 'is-claimed' : st.achieved ? 'is-claimable' : 'is-locked';
+          const fill = Math.round((st.progress / st.target) * 100);
+          const footer = st.claimed
+            ? `<div class="badge-reward">✓ 已領取 ${b.reward} 🪙</div>`
+            : st.achieved
+              ? `<button type="button" class="shop-buy-btn badge-claim-btn" data-claim-badge="${b.id}">領取 +${b.reward} 🪙</button>`
+              : `<div class="badge-reward">獎勵 ${b.reward} 🪙</div>`;
+          return `
+            <div class="codex-card badge-card ${state}">
+              <div class="badge-icon" aria-hidden="true">${b.icon}</div>
+              <div class="codex-name">${b.name}</div>
+              <div class="codex-quote">${b.description}</div>
+              <div class="badge-progress"><div class="badge-progress-fill" style="width:${fill}%"></div></div>
+              <div class="badge-progress-text">${st.progress} / ${st.target}</div>
+              ${footer}
+            </div>
+          `;
+        })
+        .join('');
+      return `
+        <section class="codex-section">
+          <div class="codex-section-title">
+            <span>${group.title}</span>
+            <span>${groupDone} / ${items.length}</span>
+          </div>
+          <div class="codex-grid">${cards}</div>
+        </section>
+      `;
+    }).join('');
   }
 
   /** 綁定「📜 今日任務」與「⚙️ 設定與存檔備份」彈窗 */

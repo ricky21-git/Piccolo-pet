@@ -19,8 +19,11 @@ import type {
   SkillId,
   ThoughtType,
   UnlockedItems,
-  FetchToyId
+  FetchToyId,
+  LifetimeStats,
+  BadgeStatus
 } from '../types/pet';
+import { BADGE_CONFIGS, getBadgeConfig } from '../data/badges';
 import { StorageService } from './StorageService';
 import { getRoomHotspot } from '../data/roomHotspots';
 import { getActiveHoliday, isChristmasGiftDay } from '../data/holidays';
@@ -140,8 +143,62 @@ export class PetManager {
     };
   }
 
+  private createDefaultStats(): LifetimeStats {
+    return {
+      feeds: 0,
+      pets: 0,
+      baths: 0,
+      poopsScooped: 0,
+      fetches: 0,
+      walks: 0,
+      miniGamesPlayed: 0,
+      hotspotsFound: [],
+      maxCoins: 0,
+      loginStreak: 0,
+      bestLoginStreak: 0,
+      lastLoginDate: ''
+    };
+  }
+
+  /** 舊存檔沒有累計統計時補上預設值，並過濾不合法的欄位 */
+  private sanitizeStats(raw: unknown): LifetimeStats {
+    const base = this.createDefaultStats();
+    if (!raw || typeof raw !== 'object') return base;
+    const r = raw as Partial<Record<keyof LifetimeStats, unknown>>;
+    const num = (v: unknown): number => (typeof v === 'number' && v > 0 ? Math.floor(v) : 0);
+    return {
+      feeds: num(r.feeds),
+      pets: num(r.pets),
+      baths: num(r.baths),
+      poopsScooped: num(r.poopsScooped),
+      fetches: num(r.fetches),
+      walks: num(r.walks),
+      miniGamesPlayed: num(r.miniGamesPlayed),
+      hotspotsFound: Array.isArray(r.hotspotsFound)
+        ? r.hotspotsFound.filter((id): id is string => typeof id === 'string')
+        : [],
+      maxCoins: num(r.maxCoins),
+      loginStreak: num(r.loginStreak),
+      bestLoginStreak: num(r.bestLoginStreak),
+      lastLoginDate: typeof r.lastLoginDate === 'string' ? r.lastLoginDate : ''
+    };
+  }
+
+  /** 每天第一次打開（或跨日後第一次互動）時更新連續天數 */
+  private touchLoginStreak(): void {
+    const stats = this.state.stats;
+    const today = this.getTodayKey();
+    if (stats.lastLoginDate === today) return;
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    stats.loginStreak = stats.lastLoginDate === this.getTodayKey(yesterday) ? stats.loginStreak + 1 : 1;
+    stats.bestLoginStreak = Math.max(stats.bestLoginStreak, stats.loginStreak);
+    stats.lastLoginDate = today;
+  }
+
   /** 確保今日任務若已跨日則自動重置 */
   private ensureDailyTasksCurrent(): void {
+    this.touchLoginStreak();
     const today = this.getTodayKey();
     if (!this.state.dailyTasks || this.state.dailyTasks.date !== today) {
       this.state.dailyTasks = this.createDefaultDailyTasks(today);
@@ -221,7 +278,9 @@ export class PetManager {
       hotspotClaimed: [],
       christmasGiftDates: [],
       fetchDate: '',
-      fetchCountToday: 0
+      fetchCountToday: 0,
+      stats: this.createDefaultStats(),
+      claimedBadges: []
     };
   }
 
@@ -235,12 +294,9 @@ export class PetManager {
     return Math.max(floor, Math.min(100, Math.round(val)));
   }
 
-  /** 隨機產生一個地板大便座標，盡量避開正中央寵物站立點 */
+  /** 隨機產生一個地板大便座標：避開左側小窩（約 0～0.5）與正中央寵物站立點 */
   private createRandomPoop(createdAt = Date.now()): PoopPosition {
-    const leftSide = Math.random() < 0.5;
-    const rx = leftSide
-      ? 0.14 + Math.random() * 0.24
-      : 0.62 + Math.random() * 0.24;
+    const rx = 0.6 + Math.random() * 0.26;
     const ry = 0.76 + Math.random() * 0.13;
 
     return {
@@ -398,7 +454,11 @@ export class PetManager {
           : [],
         fetchDate: typeof raw.fetchDate === 'string' ? raw.fetchDate : '',
         fetchCountToday:
-          typeof raw.fetchCountToday === 'number' ? Math.max(0, Math.floor(raw.fetchCountToday)) : 0
+          typeof raw.fetchCountToday === 'number' ? Math.max(0, Math.floor(raw.fetchCountToday)) : 0,
+        stats: this.sanitizeStats(raw.stats),
+        claimedBadges: Array.isArray(raw.claimedBadges)
+          ? raw.claimedBadges.filter((id): id is string => typeof id === 'string')
+          : []
       };
 
       this.ensureDailyTasksCurrent();
@@ -409,6 +469,7 @@ export class PetManager {
       this.state.poopCount = this.state.poops.length;
     } else {
       this.state = this.createDefaultState();
+      this.touchLoginStreak();
     }
 
     const summary = this.applyElapsedTime(Date.now());
@@ -676,6 +737,7 @@ export class PetManager {
   applyOutdoorResult(summary: OutdoorSummary): void {
     this.ensureDailyTasksCurrent();
     this.state.dailyTasks.walkCount += 1;
+    this.state.stats.walks += 1;
     const coinBonusMult =
       (this.state.unlockedItems.luckyCollar ? 1.2 : 1) *
       (this.state.currentRoom === 'camp' ? 1.15 : 1);
@@ -862,7 +924,9 @@ export class PetManager {
       seenEncounters: [...(this.state.seenEncounters ?? [])],
       runBuddyCounts: { ...(this.state.runBuddyCounts ?? {}) },
       unlockedOutfits: [...(this.state.unlockedOutfits ?? ['none'])],
-      miniGameBest: { ...(this.state.miniGameBest ?? {}) }
+      miniGameBest: { ...(this.state.miniGameBest ?? {}) },
+      stats: { ...this.state.stats, hotspotsFound: [...this.state.stats.hotspotsFound] },
+      claimedBadges: [...this.state.claimedBadges]
     };
   }
 
@@ -1208,6 +1272,7 @@ export class PetManager {
       this.state.fetchCountToday = 0;
     }
     this.state.fetchCountToday += 1;
+    this.state.stats.fetches += 1;
 
     const toy = this.getFetchToy();
     const reward = FETCH_REWARDS[toy];
@@ -1233,6 +1298,58 @@ export class PetManager {
     return { success: true, floatingTexts, message };
   }
 
+  // ==================== 🏅 獎章牆 ====================
+
+  /** 所有獎章的進度與領取狀態 */
+  getBadgeStatuses(): BadgeStatus[] {
+    this.ensureDailyTasksCurrent();
+    const ctx = {
+      state: this.state,
+      companionDays: this.getCompanionDays(),
+      masteredSkillCount: this.getMasteredSkills().length
+    };
+    const claimed = new Set(this.state.claimedBadges);
+    return BADGE_CONFIGS.map((b) => {
+      const progress = Math.min(b.target, Math.max(0, Math.floor(b.progress(ctx))));
+      return {
+        id: b.id,
+        progress,
+        target: b.target,
+        achieved: progress >= b.target,
+        claimed: claimed.has(b.id)
+      };
+    });
+  }
+
+  /** 已達成但還沒領獎的獎章數（紅點用） */
+  getClaimableBadgeCount(): number {
+    return this.getBadgeStatuses().filter((b) => b.achieved && !b.claimed).length;
+  }
+
+  /** 🏅 領取獎章獎勵 */
+  claimBadge(badgeId: string): ActionResult {
+    const config = getBadgeConfig(badgeId);
+    const status = this.getBadgeStatuses().find((b) => b.id === badgeId);
+    if (!config || !status) {
+      return { success: false, message: '找不到這個獎章' };
+    }
+    if (status.claimed) {
+      return { success: false, message: '這個獎章的獎勵已經領過囉！' };
+    }
+    if (!status.achieved) {
+      return { success: false, message: `還差一點！${config.description}（${status.progress} / ${status.target}）` };
+    }
+    this.state.claimedBadges.push(badgeId);
+    this.state.coins += config.reward;
+    void this.save();
+    this.notify();
+    return {
+      success: true,
+      floatingTexts: [{ text: `+${config.reward} 🪙`, tone: 'coin' }],
+      message: `🏅 獲得獎章「${config.icon} ${config.name}」！獎勵 +${config.reward} 🪙`
+    };
+  }
+
   /** 🏠 房間互動熱點今日是否還能領獎 */
   isHotspotRewardAvailable(hotspotId: string): boolean {
     if (this.state.hotspotRewardDate !== this.getTodayKey()) return true;
@@ -1247,6 +1364,11 @@ export class PetManager {
     }
     if (this.state.isSleeping) {
       return { success: false, message: '噓～狗狗正在睡覺，別吵醒牠囉 💤' };
+    }
+
+    // 獎章「房間探險家」：記錄曾經點過的熱點（不分日期）
+    if (!this.state.stats.hotspotsFound.includes(hotspotId)) {
+      this.state.stats.hotspotsFound.push(hotspotId);
     }
 
     const today = this.getTodayKey();
@@ -1485,6 +1607,7 @@ export class PetManager {
 
   async save(): Promise<void> {
     this.state.lastSaved = Date.now();
+    this.state.stats.maxCoins = Math.max(this.state.stats.maxCoins, this.state.coins);
     await this.storage.save(this.state);
   }
 
@@ -1505,6 +1628,7 @@ export class PetManager {
 
     this.ensureDailyTasksCurrent();
     this.state.dailyTasks.feedCount += 1;
+    this.state.stats.feeds += 1;
     this.state.hunger = this.clamp(this.state.hunger + hungerGain);
     this.state.happiness = this.clamp(this.state.happiness + happyGain);
     void this.save();
@@ -1536,6 +1660,8 @@ export class PetManager {
   /** 🧼 搓泡泡刷滿 100% 完成洗澡（同步清理地板大便並大幅恢復清潔度） */
   finishScrubBath(): ActionResult {
     const clearedPoops = this.state.poops.length;
+    this.state.stats.baths += 1;
+    this.state.stats.poopsScooped += clearedPoops;
     this.state.poops = [];
     this.state.poopCount = 0;
     this.state.hygiene = this.clamp(this.state.hygiene + 45);
@@ -1585,6 +1711,7 @@ export class PetManager {
     }
     this.state.poops.splice(idx, 1);
     this.state.poopCount = this.state.poops.length;
+    this.state.stats.poopsScooped += 1;
     this.state.hygiene = this.clamp(this.state.hygiene + 12);
 
     // 60% 機率獲得勤勞鏟屎獎勵 +2 ~ 5 金幣
@@ -1716,6 +1843,7 @@ export class PetManager {
     }
     this.ensureDailyTasksCurrent();
     this.state.dailyTasks.petCount += 1;
+    this.state.stats.pets += 1;
     const baseGain = 5 + (this.hasSqueakyToy() ? 2 : 0);
     const sunroomMult = this.state.currentRoom === 'sunroom' ? 1.15 : 1;
     const gain = Math.round((isSeekingAttention ? baseGain * 2 : baseGain) * sunroomMult);
@@ -1809,6 +1937,7 @@ export class PetManager {
       (this.state.unlockedItems.luckyCollar ? 1.2 : 1) *
       (this.state.currentRoom === 'space' ? 1.15 : 1);
     const earnedCoins = Math.round(baseCoins * coinMult);
+    this.state.stats.miniGamesPlayed += 1;
 
     this.state.coins = Math.max(0, this.state.coins + earnedCoins);
     this.state.happiness = this.clamp(this.state.happiness + config.happinessDelta);

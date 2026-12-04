@@ -35,6 +35,8 @@ export interface OutfitConfig {
   textureKey: { main: string; extra: string } | null;
   /** 節日限定：只在該節日活動期間上架（買了之後一直留在衣櫃） */
   holiday?: HolidayId;
+  /** 帽子等頭頂配件高出狗狗頭頂的距離（世界座標），頭上的想法泡泡會往上讓開 */
+  headroom?: number;
 }
 
 export const OUTFIT_CATEGORY_LABELS: Record<OutfitCategory, string> = {
@@ -158,7 +160,8 @@ export const OUTFIT_CONFIGS: readonly OutfitConfig[] = [
     category: 'cosplay',
     icon: '🎅',
     textureKey: textureKeys('santa'),
-    holiday: 'christmas'
+    holiday: 'christmas',
+    headroom: 18
   }
 ];
 

@@ -79,6 +79,15 @@ export function worldToCanvasRatio(scene: Phaser.Scene, x: number, y: number): {
 export type FloatingTextTone = 'good' | 'coin' | 'warn';
 
 /** 在場景座標上方顯示原生 DOM 飄字（不受 canvas 縮放影響，文字保持清晰） */
+/**
+ * 這次按下是不是真的按在遊戲畫布上。
+ * Phaser 也會處理畫布以外（上層 HTML 彈窗、按鈕）的按下事件並對畫面物件做命中判定，
+ * 在彈窗裡點按鈕時會誤觸下方的狗狗、熱點或大便，畫面物件的 pointerdown 一律先檢查。
+ */
+export function isPointerOnCanvas(scene: Phaser.Scene, pointer: Phaser.Input.Pointer): boolean {
+  return pointer.downElement === scene.game.canvas;
+}
+
 export function showSceneFloatingText(
   scene: Phaser.Scene,
   x: number,

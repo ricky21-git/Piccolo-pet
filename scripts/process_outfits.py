@@ -76,6 +76,12 @@ OUTFIT_THRESHOLD = 232
 FEET_SNAP_OUTFITS = {"santa"}
 FEET_SNAP_TOLERANCE = 2
 
+# 帽頂補圓：Gemini 畫的聖誕版站姿帽頂是平的、最上面直接是紅色沒有描邊，看起來像被切掉。
+# 偵測頂端連續的「紅色開頂」欄位，往上補一個小圓頂（沿用該欄最上面的紅色）並加深色描邊
+HAT_DOME_OUTFITS = {"santa"}
+HAT_DOME_MIN_RUN = 8
+HAT_OUTLINE_RGBA = (30, 4, 8, 255)
+
 # 邊緣光暈判定：這批 16-bit 像素狗都有深色描邊（約 #1b1d2e），緊貼透明區的像素應該很暗；
 # 偏亮（亮度 > FRINGE_LUMA）且低飽和（max-min < FRINGE_SAT）的邊緣像素是 JPEG 壓縮在輪廓外
 # 產生的灰白光暈，逐輪剝除直到碰到深色描邊。棕色毛、黃雨衣、粉紅愛心等高飽和色不受影響。
@@ -518,6 +524,73 @@ def remove_enclosed_background(
 # ==================== 主流程 ====================
 
 
+def _is_hat_red(c: tuple) -> bool:
+    r, g, b, a = c
+    return a >= 128 and r > 120 and g < 90 and b < 100
+
+
+def round_flat_hat_top(img: Image.Image) -> tuple[Image.Image, int]:
+    """找出內容最上緣連續頂端是紅色（沒有描邊）的欄位，往上補圓頂與描邊。回傳 (新圖, 往上加高的像素)。"""
+    w, h = img.size
+    px = img.load()
+    bbox = img.getbbox()
+    if not bbox:
+        return img, 0
+    # 每欄最上面的不透明像素；只看內容上緣 6 px 內（帽頂），避免動到其他地方
+    tops: dict[int, int] = {}
+    for x in range(w):
+        for y in range(h):
+            if px[x, y][3] >= 128:
+                if y <= bbox[1] + 6 and _is_hat_red(px[x, y]):
+                    tops[x] = y
+                break
+    runs, cur = [], []
+    for x in sorted(tops):
+        if cur and x != cur[-1] + 1:
+            runs.append(cur)
+            cur = []
+        cur.append(x)
+    if cur:
+        runs.append(cur)
+    runs = [r for r in runs if len(r) >= HAT_DOME_MIN_RUN]
+    if not runs:
+        return img, 0
+
+    patches = []
+    max_rise = 0
+    for run in runs:
+        x0, x1 = run[0], run[-1]
+        c = (x0 + x1) / 2
+        half = max(1.0, (x1 - x0 + 1) / 2)
+        dome = max(2, min(8, round(len(run) * 0.1)))
+        for x in run:
+            t = (x - c) / half
+            rise = round(dome * math.sqrt(max(0.0, 1 - t * t)))
+            # 圓頂 + 1 px 描邊
+            patches.append((x, tops[x], rise))
+            max_rise = max(max_rise, rise + 1 - (tops[x] - bbox[1]))
+    grow = max(0, max_rise - bbox[1])
+    out = Image.new("RGBA", (w, h + grow), (0, 0, 0, 0))
+    out.paste(img, (0, grow))
+    o = out.load()
+    for x, top, rise in patches:
+        top += grow
+        fill = o[x, top]
+        for k in range(1, rise + 1):
+            o[x, top - k] = fill
+        o[x, top - rise - 1] = HAT_OUTLINE_RGBA
+    # 圓頂兩側的階梯補描邊（相鄰欄高度差 > 1 時把側邊也描起來）
+    for x, top, rise in patches:
+        top += grow
+        y_top = top - rise - 1
+        for nx in (x - 1, x + 1):
+            if 0 <= nx < out.width:
+                for y in range(y_top + 1, top):
+                    if o[nx, y][3] < 128:
+                        o[nx, y] = HAT_OUTLINE_RGBA
+    return out, grow
+
+
 def load_reference(spec) -> list[Image.Image]:
     m = Mask(spec["file"], spec["threshold"])
     frames = detect_frames(m)
@@ -596,6 +669,11 @@ def main() -> None:
                 if feet_gap > FEET_SNAP_TOLERANCE:
                     print(f"   ⬇ {oid} 姿勢 {gi} 腳底浮起 {feet_gap} px，往下貼齊地面")
                     py += feet_gap
+            if oid in HAT_DOME_OUTFITS:
+                scaled, grown = round_flat_hat_top(scaled)
+                if grown:
+                    py -= grown
+                    print(f"   🎅 {oid} 姿勢 {gi} 帽頂補圓 {grown} px")
             result[gi] = (scaled, px, py, ref_img.width, ref_img.height)
             report.append((oid, gi, round(iou, 3)))
         placed[oid] = result

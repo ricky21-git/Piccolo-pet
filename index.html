@@ -80,13 +80,17 @@
 
         <div class="hud-quick-row">
           <button id="btn-tasks" class="tasks-mini-btn" type="button" title="今日小目標">
-            📜 今日任務<span id="task-dot" class="task-dot hidden"></span>
+            📜 任務<span id="task-dot" class="task-dot hidden"></span>
           </button>
           <button id="btn-codex" class="tasks-mini-btn codex-mini-btn" type="button" title="公園遭遇圖鑑">
-            📖 公園圖鑑 <span id="codex-mini-count" class="codex-mini-count">0/50</span>
+            📖 圖鑑 <span id="codex-mini-count" class="codex-mini-count">0/50</span>
           </button>
           <button id="btn-wardrobe" class="tasks-mini-btn" type="button" title="狗狗衣櫃">
             👔 衣櫃 <span id="wardrobe-mini-count" class="codex-mini-count">1/12</span>
+          </button>
+          <button id="btn-badges" class="tasks-mini-btn" type="button" title="獎章牆">
+            🏅 獎章 <span id="badges-mini-count" class="codex-mini-count">0/31</span
+            ><span id="badge-dot" class="task-dot hidden"></span>
           </button>
         </div>
 
@@ -889,6 +893,29 @@
             </div>
           </div>
           <div id="codex-list" class="shop-list codex-list"></div>
+        </div>
+      </div>
+
+      <!-- 獎章牆彈窗（長期成就，達成後領取金幣） -->
+      <div id="badges-modal" class="shop-modal hidden" role="dialog" aria-modal="true" aria-label="獎章牆">
+        <div class="shop-backdrop" id="badges-backdrop"></div>
+        <div class="shop-panel codex-panel">
+          <div class="shop-header">
+            <span class="shop-title">🏅 獎章牆</span>
+            <button id="btn-badges-close" class="shop-close-btn" type="button" aria-label="關閉獎章牆">
+              ✕
+            </button>
+          </div>
+          <div class="codex-progress-box">
+            <div class="codex-progress-row">
+              <span id="badges-progress-text" class="codex-progress-text">已達成 0 / 31 個獎章</span>
+              <span id="badges-progress-pct" class="codex-progress-pct">0%</span>
+            </div>
+            <div class="codex-progress-bar">
+              <div id="badges-progress-fill" class="codex-progress-fill" style="width: 0%"></div>
+            </div>
+          </div>
+          <div id="badges-list" class="shop-list codex-list"></div>
         </div>
       </div>
 

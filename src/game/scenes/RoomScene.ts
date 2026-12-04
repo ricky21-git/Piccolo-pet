@@ -10,7 +10,7 @@ import type {
   SkillId,
   ThoughtType
 } from '../../types/pet';
-import { bindResponsiveCamera, GAME_HEIGHT, GAME_WIDTH, showSceneFloatingText } from '../config';
+import { bindResponsiveCamera, GAME_HEIGHT, GAME_WIDTH, isPointerOnCanvas, showSceneFloatingText } from '../config';
 import { DayNightSystem, type TimePeriod } from '../systems/DayNightSystem';
 import { RoomHotspotSystem, type HotspotBounds } from '../systems/RoomHotspotSystem';
 import { HolidayDecorSystem } from '../systems/HolidayDecorSystem';
@@ -18,7 +18,20 @@ import { FetchToy } from '../systems/FetchToySystem';
 import type { RoomHotspotConfig } from '../../data/roomHotspots';
 import { getRoomThemeConfig, type RoomThemeId } from '../../data/rooms';
 import { getMiniGameConfig, isMiniGameId, type MiniGameId } from '../../data/miniGames';
+import { getOutfitConfig } from '../../data/outfits';
 
+/** 小窩半寬（世界座標，最寬款式約 174）與遮擋判定用的狗狗身體半寬比例 */
+const BED_HALF_WIDTH = 82;
+const PET_BODY_HALF_RATIO = 0.36;
+/** 小窩深度：平常在狗狗（20～29）後面；狗狗站在小窩後方時改畫在前面 */
+const BED_BACK_DEPTH = 8;
+const BED_FRONT_DEPTH = 29.5;
+/** 起床後先走到這個 X 以右，確定離開小窩 */
+const WAKE_UP_CLEAR_X = 222;
+/** 想法泡泡在狗狗腳底上方的距離 */
+const THOUGHT_BUBBLE_OFFSET_Y = 134;
+/** 閒逛時狗狗中心與左側小窩中心至少保持的水平距離，避免站進小窩裡 */
+const BED_CLEARANCE_X = 92;
 /** 丟玩具：滑動距離至少幾像素、多久內放開才算丟出 */
 const FETCH_MIN_SWIPE = 40;
 const FETCH_MAX_SWIPE_MS = 700;
@@ -86,6 +99,8 @@ export class RoomScene extends Phaser.Scene {
   private thoughtHappyCooldownUntil = 0;
   private thoughtBobPhase = 0;
   private isWalkingToBed = false;
+  /** 剛起床、還在走出小窩的途中（這段期間狗狗維持畫在小窩上面） */
+  private isLeavingBed = false;
 
   // 寵物基準位置、縮放比例與室內可行走邊界（origin 設在腳底 0.5, 1）
   private readonly basePetX = GAME_WIDTH / 2;
@@ -286,6 +301,7 @@ export class RoomScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     this.syncBedAnchor();
     this.syncFloorBounds();
+    this.syncBedDepth();
     this.holidayDecor?.update();
     this.fetchToy?.update();
     if (this.hotspotSystem && this.petManager) {
@@ -299,7 +315,7 @@ export class RoomScene extends Phaser.Scene {
       const bob = Math.sin(this.thoughtBobPhase) * 3.5;
       this.thoughtContainer.setPosition(
         Phaser.Math.Clamp(this.petSprite.x, 42, GAME_WIDTH - 42),
-        this.petSprite.y - 134 + bob
+        this.getThoughtBubbleY() + bob
       );
     }
   }
@@ -312,6 +328,7 @@ export class RoomScene extends Phaser.Scene {
     this.isPointerOnPet = false;
     this.isHoldPetting = false;
     this.isWalkingToBed = false;
+    this.isLeavingBed = false;
     this.isHotspotReacting = false;
     this.isFetching = false;
     this.fetchToy = undefined;
@@ -445,7 +462,7 @@ export class RoomScene extends Phaser.Scene {
       castle: { x: 4, y: -6, w: 174, h: 32 }
     };
 
-    const container = this.add.container(this.bedX, this.bedY).setDepth(8);
+    const container = this.add.container(this.bedX, this.bedY).setDepth(BED_BACK_DEPTH);
     const sc = shadowCfg[bedType];
 
     // 底部柔和貼地像素陰影（依款式尺寸微調）
@@ -538,6 +555,23 @@ export class RoomScene extends Phaser.Scene {
         this.scheduleNextWander();
       });
     }
+  }
+
+  /**
+   * 小窩在地板最前緣：醒著的狗狗跟小窩左右重疊時一定站在小窩後方，
+   * 這時把小窩畫在狗狗前面（看起來是站在箱子後面，而不是踩進箱子裡）。
+   * 睡覺、走去小窩、剛起床走出來時維持狗狗在上面。
+   */
+  private syncBedDepth(): void {
+    if (!this.petBedContainer || !this.petSprite) return;
+    const overlapsBed =
+      this.petSprite.x - this.petSprite.displayWidth * PET_BODY_HALF_RATIO < this.bedX + BED_HALF_WIDTH;
+    if (this.isLeavingBed && !overlapsBed) {
+      this.isLeavingBed = false;
+    }
+    const inBed = this.currentMood === 'sleeping' || this.isWalkingToBed || this.isLeavingBed;
+    const bedInFront = !inBed && overlapsBed && this.petSprite.y < this.bedY;
+    this.petBedContainer.setDepth(bedInFront ? BED_FRONT_DEPTH : BED_BACK_DEPTH);
   }
 
   /** 螢幕尺寸改變時同步小窩高度；狗狗正在小窩睡覺的話一起移動 */
@@ -633,7 +667,7 @@ export class RoomScene extends Phaser.Scene {
     this.thoughtType = type;
 
     const container = this.add
-      .container(this.petSprite.x, this.petSprite.y - 134)
+      .container(this.petSprite.x, this.getThoughtBubbleY())
       .setDepth(44);
 
     // 繪製白色 16-bit 雲朵對話氣泡 + 兩顆小圓點尾端
@@ -717,7 +751,8 @@ export class RoomScene extends Phaser.Scene {
     // 點擊頭頂情緒氣泡給予對應引導或快速觸發散步
     container.setSize(48, 38);
     container.setInteractive({ useHandCursor: true });
-    container.on('pointerdown', () => {
+    container.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (!isPointerOnCanvas(this, pointer)) return;
       this.soundManager?.playClick();
       this.handleThoughtBubbleClick(type);
     });
@@ -760,6 +795,12 @@ export class RoomScene extends Phaser.Scene {
     }
   }
 
+  /** 想法泡泡高度：戴帽子類服裝時往上讓開，避免壓到帽子 */
+  private getThoughtBubbleY(): number {
+    const outfit = this.petManager ? getOutfitConfig(this.petManager.getState().currentOutfit) : undefined;
+    return this.petSprite.y - THOUGHT_BUBBLE_OFFSET_Y - (outfit?.headroom ?? 0);
+  }
+
   private hideThoughtBubble(): void {
     this.thoughtType = 'none';
     this.thoughtBlinkTween?.stop();
@@ -773,6 +814,7 @@ export class RoomScene extends Phaser.Scene {
 
   private setupPetAndSceneInput(): void {
     this.petSprite.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (!isPointerOnCanvas(this, pointer)) return;
       if (this.isBathingMode) {
         this.lastScrubX = pointer.worldX;
         this.lastScrubY = pointer.worldY;
@@ -1083,8 +1125,9 @@ export class RoomScene extends Phaser.Scene {
   /** 挑選地板行走目標點；若大便超過 2 坨則刻意避開大便周圍 */
   private pickSafeFloorPoint(state: PetState): { x: number; y: number } {
     const avoidPoops = state.poops.length >= 2;
+    const minX = this.getFloorMinX();
     for (let attempt = 0; attempt < 12; attempt++) {
-      const tx = Phaser.Math.Between(this.walkMinX, this.walkMaxX);
+      const tx = Phaser.Math.Between(minX, this.walkMaxX);
       const ty = Phaser.Math.Between(this.walkMinY, this.walkMaxY);
       if (Math.hypot(tx - this.petSprite.x, ty - this.petSprite.y) < 36) continue;
 
@@ -1099,9 +1142,19 @@ export class RoomScene extends Phaser.Scene {
       return { x: tx, y: ty };
     }
     return {
-      x: Phaser.Math.Between(this.walkMinX, this.walkMaxX),
+      x: Phaser.Math.Between(minX, this.walkMaxX),
       y: Phaser.Math.Between(this.walkMinY, this.walkMaxY)
     };
+  }
+
+  /** 大便不落在小窩範圍內（小窩可能畫在前面蓋住大便） */
+  private getPoopMinX(): number {
+    return this.bedX + BED_HALF_WIDTH + 14;
+  }
+
+  /** 醒著走動時的最左邊界：左側地板是小窩，狗狗不要站進去 */
+  private getFloorMinX(): number {
+    return Math.max(this.walkMinX, this.bedX + BED_CLEARANCE_X);
   }
 
   /** 讓狗狗平滑走到目標座標：往牆壁後方走時切換背影搖尾巴 (pet_extra Frame 2)，戴墨鏡時用墨鏡造型 */
@@ -1265,7 +1318,7 @@ export class RoomScene extends Phaser.Scene {
 
       // 在狗狗當下站立位置的後方生成一坨大便
       const behindOffset = this.petSprite.flipX ? 44 : -44;
-      const poopX = Phaser.Math.Clamp(originX + behindOffset, 46, GAME_WIDTH - 46);
+      const poopX = Phaser.Math.Clamp(originX + behindOffset, this.getPoopMinX(), GAME_WIDTH - 46);
       const poopY = Phaser.Math.Clamp(originY - 8, 322, 404);
       const rx = poopX / GAME_WIDTH;
       const ry = poopY / GAME_HEIGHT;
@@ -1279,7 +1332,7 @@ export class RoomScene extends Phaser.Scene {
 
       // 大便後主動往前方走開
       const escapeDir = this.petSprite.flipX ? -1 : 1;
-      const escapeX = Phaser.Math.Clamp(originX + escapeDir * 72, this.walkMinX, this.walkMaxX);
+      const escapeX = Phaser.Math.Clamp(originX + escapeDir * 72, this.getFloorMinX(), this.walkMaxX);
       const escapeY = Phaser.Math.Clamp(originY - 12, this.walkMinY, this.walkMaxY);
 
       this.isPoopSequence = false;
@@ -1557,7 +1610,8 @@ export class RoomScene extends Phaser.Scene {
 
     for (const poop of state.poops) {
       if (!this.poopSprites.has(poop.id)) {
-        const px = Math.round(poop.rx * GAME_WIDTH);
+        // 舊存檔可能有落在小窩範圍的大便，畫的時候挪到小窩右邊
+        const px = Math.max(Math.round(poop.rx * GAME_WIDTH), this.getPoopMinX());
         // 舊存檔或離線產生的大便可能落在別間房間的牆面高度，畫面上一律貼齊地板
         const py = Math.round(Phaser.Math.Clamp(poop.ry * GAME_HEIGHT, this.walkMinY - 6, this.walkMaxY));
         const sprite = this.add
@@ -1567,7 +1621,8 @@ export class RoomScene extends Phaser.Scene {
           .setInteractive({ useHandCursor: true });
 
         // 直接點擊地板大便即可鏟除！
-        sprite.on('pointerdown', () => {
+        sprite.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+          if (!isPointerOnCanvas(this, pointer)) return;
           const res = this.petManager.cleanSinglePoop(poop.id);
           if (res.success) {
             this.soundManager?.playClean();
@@ -1631,7 +1686,8 @@ export class RoomScene extends Phaser.Scene {
 
       container.setSize(48, 28);
       container.setInteractive({ useHandCursor: true });
-      container.on('pointerdown', () => {
+      container.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        if (!isPointerOnCanvas(this, pointer)) return;
         this.soundManager?.playClick();
         const cur = this.petManager.getState();
         if (cur.robotCharges <= 0) {
@@ -1732,6 +1788,7 @@ export class RoomScene extends Phaser.Scene {
 
       const isNowSleeping = this.petManager.getState().isSleeping;
       if (isNowSleeping) {
+        this.isLeavingBed = false;
         // 先自動走到左側小窩對應落點，抵達後再趴下睡覺並關燈
         this.isWalkingToBed = true;
         const spot = this.getBedSleepSpot();
@@ -1790,6 +1847,8 @@ export class RoomScene extends Phaser.Scene {
   private playWakeUpStretch(): void {
     this.soundManager?.stopSnoreLoop();
     this.isPlayingAction = true;
+    // 從小窩裡站起來到走出小窩之前，狗狗都畫在小窩上面
+    this.isLeavingBed = true;
     this.stopAllPetTweens();
     this.petSprite.anims.stop();
     this.petSprite.setFrame(1);
@@ -1807,7 +1866,8 @@ export class RoomScene extends Phaser.Scene {
       onComplete: () => {
         this.petSprite.setScale(this.basePetScale);
         this.isPlayingAction = false;
-        this.walkTo(this.basePetX, this.basePetY, () => {
+        // 先走到完全離開小窩的位置，之後再閒晃（避免走到一半小窩突然蓋到狗狗身上）
+        this.walkTo(Math.max(this.basePetX, WAKE_UP_CLEAR_X), this.basePetY, () => {
           this.applyMoodAnimation(this.currentMood, false);
           this.syncThoughtBubble(this.petManager.getState());
           this.scheduleNextWander(2500);
@@ -1963,7 +2023,7 @@ export class RoomScene extends Phaser.Scene {
     let targetY: number;
     if (landing) {
       // 站在掉落物旁邊（靠小窩那側空間不夠時改站右邊）
-      const side = landing.x > this.petSprite.x && landing.x - 64 >= this.bedX + 92 ? -1 : 1;
+      const side = landing.x > this.petSprite.x && landing.x - 64 >= this.getFloorMinX() ? -1 : 1;
       targetX = Phaser.Math.Clamp(landing.x + side * 64, this.walkMinX, this.walkMaxX);
       targetY = Phaser.Math.Clamp(landing.y + 4, this.walkMinY, this.walkMaxY);
     } else {
@@ -1971,7 +2031,7 @@ export class RoomScene extends Phaser.Scene {
       targetY = this.walkMinY + 6;
     }
     // 小窩在左側地板：別走到小窩後面造成狗狗疊在小窩上
-    targetX = Math.max(targetX, this.bedX + 92);
+    targetX = Math.max(targetX, this.getFloorMinX());
 
     this.walkTo(targetX, targetY, () => {
       if (!this.isHotspotReacting) return;
@@ -2101,7 +2161,7 @@ export class RoomScene extends Phaser.Scene {
     this.resetFetchSafetyTimer();
     const p = toy.position;
     const mouth = this.getMouthOffset();
-    const minX = Math.max(this.walkMinX, this.bedX + 92);
+    const minX = this.getFloorMinX();
     // 從狗狗目前所在那一側接近玩具；那一側空間不夠時換邊
     let facingRight = p.x >= this.petSprite.x;
     let dogX = p.x - (facingRight ? mouth.x : -mouth.x);
@@ -2146,7 +2206,7 @@ export class RoomScene extends Phaser.Scene {
     this.resetFetchSafetyTimer();
     const targetX = Phaser.Math.Clamp(
       this.basePetX + Phaser.Math.Between(-30, 30),
-      Math.max(this.walkMinX, this.bedX + 92),
+      this.getFloorMinX(),
       this.walkMaxX
     );
     // 叼著玩具時不轉成背影（背影看不到嘴巴）
@@ -2338,7 +2398,11 @@ export class RoomScene extends Phaser.Scene {
       }
     });
 
-    gift.once('pointerdown', () => this.openChristmasGift(gift));
+    gift.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      if (!isPointerOnCanvas(this, pointer)) return;
+      gift.removeAllListeners('pointerdown');
+      this.openChristmasGift(gift);
+    });
   }
 
   private openChristmasGift(gift: Phaser.GameObjects.Image): void {

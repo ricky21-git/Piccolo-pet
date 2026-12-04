@@ -241,6 +241,40 @@ export interface PetState {
   fetchDate: string;
   /** 今日狗狗已叼回玩具的次數（前幾次有金幣獎勵） */
   fetchCountToday: number;
+  /** 終身累計統計（獎章牆進度） */
+  stats: LifetimeStats;
+  /** 已領取獎勵的獎章 ID */
+  claimedBadges: string[];
+}
+
+/** 終身累計統計：獎章牆用，只增不減 */
+export interface LifetimeStats {
+  feeds: number;
+  pets: number;
+  baths: number;
+  poopsScooped: number;
+  fetches: number;
+  walks: number;
+  miniGamesPlayed: number;
+  /** 曾經發現過的房間熱點 ID（不分日期） */
+  hotspotsFound: string[];
+  /** 曾經同時持有的最多金幣 */
+  maxCoins: number;
+  /** 目前連續打開遊戲的天數 */
+  loginStreak: number;
+  /** 最長連續打開遊戲天數 */
+  bestLoginStreak: number;
+  /** 最後一次打開遊戲的日期 (YYYY-MM-DD) */
+  lastLoginDate: string;
+}
+
+/** 獎章牆單一獎章的狀態 */
+export interface BadgeStatus {
+  id: string;
+  progress: number;
+  target: number;
+  achieved: boolean;
+  claimed: boolean;
 }
 
 /** 房間丟玩具追逐使用的玩具：一般網球 / 啾啾骨頭 / 傳說彈力黃金球 */
