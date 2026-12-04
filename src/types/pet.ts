@@ -231,6 +231,10 @@ export interface PetState {
   bubblePlaysDate: string;
   /** 今日已玩泡泡戳戳樂次數 */
   bubblePlaysToday: number;
+  /** 房間互動熱點領獎所屬日期 (YYYY-MM-DD) */
+  hotspotRewardDate: string;
+  /** 今日已領過獎勵的房間熱點 ID */
+  hotspotClaimed: string[];
 }
 
 /** 別名：方便與 PetData 命名對齊 */

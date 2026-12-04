@@ -9,6 +9,8 @@ const PAD_X = 240;
 const PAD_Y = 240;
 const FULL_W = GAME_WIDTH + PAD_X * 2;
 const FLOOR_Y = 290;
+/** 房間背景圖上牆地交界線所在高度比例（背景以此為錨點縮放） */
+const BG_HORIZON_RATIO = 0.66;
 
 /**
  * 同步手機現實時間的多房間日夜光影背景系統（共 9 種房間）：
@@ -69,6 +71,22 @@ export class DayNightSystem {
 
   getCurrentTheme(): RoomThemeId {
     return this.currentTheme;
+  }
+
+  /** 房間背景目前的 Cover 縮放倍率（背景圖以牆地交界線為錨點等比放大） */
+  getRoomScale(): number {
+    const bg = this.roomBgImage;
+    if (!bg || !bg.active) return 1;
+    return bg.displayHeight / GAME_HEIGHT;
+  }
+
+  /** 把房間背景圖邏輯座標（360×440）換算成目前螢幕上的世界座標，讓熱點永遠貼齊家具 */
+  roomToWorld(x: number, y: number): { x: number; y: number } {
+    const s = this.getRoomScale();
+    return {
+      x: GAME_WIDTH / 2 + (x - GAME_WIDTH / 2) * s,
+      y: FLOOR_Y + (y - GAME_HEIGHT * BG_HORIZON_RATIO) * s
+    };
   }
 
   setRoomTheme(themeId: RoomThemeId, animate = true): void {
@@ -264,7 +282,7 @@ export class DayNightSystem {
     // 確保 iOS 長螢幕或寬螢幕全螢幕滿版不縮小留邊，且地板線永遠對齊狗狗腳底
     const bgImg = this.scene.add
       .image(GAME_WIDTH / 2, FLOOR_Y, textureKey)
-      .setOrigin(0.5, 0.66);
+      .setOrigin(0.5, BG_HORIZON_RATIO);
     this.roomBgImage = bgImg;
     this.fitRoomBgToViewport();
     root.add(bgImg);
@@ -317,7 +335,7 @@ export class DayNightSystem {
     const viewTop = GAME_HEIGHT / 2 - viewH / 2;
     const viewBottom = GAME_HEIGHT / 2 + viewH / 2;
 
-    const horizonRatio = 0.66;
+    const horizonRatio = BG_HORIZON_RATIO;
     const scaleW = viewW / GAME_WIDTH;
     const scaleTop = (FLOOR_Y - viewTop) / (GAME_HEIGHT * horizonRatio);
     const scaleBottom = (viewBottom - FLOOR_Y) / (GAME_HEIGHT * (1 - horizonRatio));

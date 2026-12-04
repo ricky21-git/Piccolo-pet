@@ -21,6 +21,7 @@ import type {
   UnlockedItems
 } from '../types/pet';
 import { StorageService } from './StorageService';
+import { getRoomHotspot } from '../data/roomHotspots';
 import { getOutfitConfig, isOutfitId, OUTFIT_CONFIGS, type OutfitId } from '../data/outfits';
 import {
   getRoomThemeConfig,
@@ -47,6 +48,14 @@ const ROBOT_CLEAN_DELAY_MS = 10 * 60 * 1000;
 /** 自動掃地機器人每次充電費用與可用次數 */
 export const ROBOT_RECHARGE_COST = 10;
 export const ROBOT_MAX_CHARGES = 3;
+
+/** 才藝名稱（飄字與訊息用） */
+const SKILL_NAMES: Record<SkillId, string> = {
+  sit: '坐下',
+  spin: '轉圈圈',
+  playDead: '裝死',
+  shake: '握手'
+};
 
 /** 商店商品價格表 */
 export const SHOP_PRICES: Record<ShopItemId, number> = {
@@ -193,7 +202,9 @@ export class PetManager {
       unlockedOutfits: ['none'],
       miniGameBest: {},
       bubblePlaysDate: '',
-      bubblePlaysToday: 0
+      bubblePlaysToday: 0,
+      hotspotRewardDate: '',
+      hotspotClaimed: []
     };
   }
 
@@ -360,7 +371,11 @@ export class PetManager {
         miniGameBest: this.sanitizeMiniGameBest(raw.miniGameBest),
         bubblePlaysDate: typeof raw.bubblePlaysDate === 'string' ? raw.bubblePlaysDate : '',
         bubblePlaysToday:
-          typeof raw.bubblePlaysToday === 'number' ? Math.max(0, Math.floor(raw.bubblePlaysToday)) : 0
+          typeof raw.bubblePlaysToday === 'number' ? Math.max(0, Math.floor(raw.bubblePlaysToday)) : 0,
+        hotspotRewardDate: typeof raw.hotspotRewardDate === 'string' ? raw.hotspotRewardDate : '',
+        hotspotClaimed: Array.isArray(raw.hotspotClaimed)
+          ? raw.hotspotClaimed.filter((id): id is string => typeof id === 'string')
+          : []
       };
 
       this.ensureDailyTasksCurrent();
@@ -1110,6 +1125,67 @@ export class PetManager {
       bonusCoins: 0,
       message: '🐾 狗狗開心地甩了甩毛～蓬鬆又可愛！'
     };
+  }
+
+  /** 🏠 房間互動熱點今日是否還能領獎 */
+  isHotspotRewardAvailable(hotspotId: string): boolean {
+    if (this.state.hotspotRewardDate !== this.getTodayKey()) return true;
+    return !this.state.hotspotClaimed.includes(hotspotId);
+  }
+
+  /** 🏠 點擊房間互動熱點：每個熱點每天第一次點擊領取小獎勵 */
+  claimRoomHotspot(hotspotId: string): ActionResult {
+    const hotspot = getRoomHotspot(hotspotId);
+    if (!hotspot || hotspot.room !== this.state.currentRoom) {
+      return { success: false, message: '' };
+    }
+    if (this.state.isSleeping) {
+      return { success: false, message: '噓～狗狗正在睡覺，別吵醒牠囉 💤' };
+    }
+
+    const today = this.getTodayKey();
+    if (this.state.hotspotRewardDate !== today) {
+      this.state.hotspotRewardDate = today;
+      this.state.hotspotClaimed = [];
+    }
+    if (this.state.hotspotClaimed.includes(hotspotId)) {
+      return { success: true, floatingTexts: [], message: '' };
+    }
+    this.state.hotspotClaimed.push(hotspotId);
+
+    const floatingTexts: NonNullable<ActionResult['floatingTexts']> = [];
+    const { reward } = hotspot;
+    if (reward.coins) {
+      this.state.coins += reward.coins;
+      floatingTexts.push({ text: `+${reward.coins} 🪙`, tone: 'coin' });
+    }
+    if (reward.happiness) {
+      this.state.happiness = this.clamp(this.state.happiness + reward.happiness);
+      floatingTexts.push({ text: `+${reward.happiness} 心情`, tone: 'good' });
+    }
+    if (reward.hunger) {
+      this.state.hunger = this.clamp(this.state.hunger + reward.hunger);
+      floatingTexts.push({ text: `+${reward.hunger} 飽食`, tone: 'good' });
+    }
+    if (reward.health) {
+      this.state.health = this.clamp(this.state.health + reward.health);
+      floatingTexts.push({ text: `+${reward.health} 健康`, tone: 'good' });
+    }
+    if (reward.skill) {
+      const learning = (Object.keys(this.state.skills) as SkillId[]).filter((k) => this.state.skills[k] < 100);
+      if (learning.length > 0) {
+        const pick = learning[Math.floor(Math.random() * learning.length)];
+        this.state.skills[pick] = Math.min(100, this.state.skills[pick] + reward.skill);
+        floatingTexts.push({ text: `+${reward.skill}% ${SKILL_NAMES[pick]}`, tone: 'good' });
+      } else {
+        this.state.coins += reward.skill;
+        floatingTexts.push({ text: `+${reward.skill} 🪙`, tone: 'coin' });
+      }
+    }
+
+    void this.save();
+    this.notify();
+    return { success: true, floatingTexts, message: '' };
   }
 
   /** 開發用：一次解鎖全部房間主題（僅 npm run dev 透過 ?unlockRooms 呼叫） */

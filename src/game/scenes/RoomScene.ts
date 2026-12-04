@@ -10,8 +10,10 @@ import type {
   SkillId,
   ThoughtType
 } from '../../types/pet';
-import { bindResponsiveCamera, GAME_HEIGHT, GAME_WIDTH } from '../config';
+import { bindResponsiveCamera, GAME_HEIGHT, GAME_WIDTH, showSceneFloatingText } from '../config';
 import { DayNightSystem, type TimePeriod } from '../systems/DayNightSystem';
+import { RoomHotspotSystem, type HotspotBounds } from '../systems/RoomHotspotSystem';
+import type { RoomHotspotConfig } from '../../data/roomHotspots';
 import type { RoomThemeId } from '../../data/rooms';
 import { getMiniGameConfig, isMiniGameId, type MiniGameId } from '../../data/miniGames';
 
@@ -27,6 +29,7 @@ export class RoomScene extends Phaser.Scene {
   private petManager!: PetManager;
   private soundManager?: SoundManager;
   private dayNightSystem!: DayNightSystem;
+  private hotspotSystem!: RoomHotspotSystem;
   private unsubscribe?: () => void;
 
   private petSprite!: Phaser.GameObjects.Sprite;
@@ -113,6 +116,10 @@ export class RoomScene extends Phaser.Scene {
   private nightWhisperTimer?: Phaser.Time.TimerEvent;
   private lastBgTapTime = 0;
 
+  // 房間互動熱點：狗狗走過去看看家具的反應
+  private isHotspotReacting = false;
+  private hotspotReactTimer?: Phaser.Time.TimerEvent;
+
   // 回呼：讓外部 UI 可以顯示訊息氣泡與高解析度即時飄字
   private onToast?: (msg: string) => void;
   private onFloatingText?: (
@@ -163,6 +170,13 @@ export class RoomScene extends Phaser.Scene {
     // 4. 綁定寵物觸控互動（短按摸頭 / 長按撫摸 / 搓泡泡洗澡）
     this.setupPetAndSceneInput();
 
+    // 4.5 房間互動熱點（點家具播放小特效、狗狗走過去看，每天第一次點有小獎勵）
+    this.hotspotSystem = new RoomHotspotSystem(this, this.dayNightSystem, {
+      getCurrentRoom: () => (this.petManager ? this.petManager.getState().currentRoom : 'living'),
+      isRewardAvailable: (id) => (this.petManager ? this.petManager.isHotspotRewardAvailable(id) : false),
+      onTap: (hotspot, bounds) => this.handleHotspotTap(hotspot, bounds)
+    });
+
     // 5. 訂閱 PetManager 狀態變化
     if (this.petManager) {
       this.unsubscribe = this.petManager.subscribe((state, mood) => {
@@ -192,6 +206,7 @@ export class RoomScene extends Phaser.Scene {
       this.soundManager?.stopSnoreLoop();
       this.cleanupAllTimers();
       this.unsubscribe?.();
+      this.hotspotSystem.destroy();
       this.dayNightSystem.destroy();
       this.game.events.off('pet-action', this.handleExternalAction, this);
       this.game.events.off('refresh-daynight', this.handleRefreshDayNight, this);
@@ -206,6 +221,11 @@ export class RoomScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
+    if (this.hotspotSystem && this.petManager) {
+      const state = this.petManager.getState();
+      this.hotspotSystem.update(!state.isSleeping && !this.isBathingMode);
+    }
+
     // 讓頭頂動態情緒氣泡緊跟狗狗移動並輕微上下浮動
     if (this.thoughtContainer && this.thoughtContainer.visible && this.petSprite) {
       this.thoughtBobPhase += delta * 0.005;
@@ -225,6 +245,7 @@ export class RoomScene extends Phaser.Scene {
     this.isPointerOnPet = false;
     this.isHoldPetting = false;
     this.isWalkingToBed = false;
+    this.isHotspotReacting = false;
     this.thoughtType = 'none';
     this.thoughtContainer = undefined;
     this.petBedContainer = undefined;
@@ -247,6 +268,7 @@ export class RoomScene extends Phaser.Scene {
     this.comfortTimer?.remove();
     this.trickTipExpireTimer?.remove();
     this.nightWhisperTimer?.remove();
+    this.hotspotReactTimer?.remove();
     this.thoughtHappyTimer?.remove();
     this.thoughtBlinkTween?.stop();
     this.castleSparkleTimer?.remove();
@@ -832,7 +854,8 @@ export class RoomScene extends Phaser.Scene {
       !this.isPoopSequence &&
       !this.isBathingMode &&
       !this.isHoldPetting &&
-      !this.isWalkingToBed
+      !this.isWalkingToBed &&
+      !this.isHotspotReacting
     );
   }
 
@@ -1700,6 +1723,136 @@ export class RoomScene extends Phaser.Scene {
     });
 
     this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 108, wasSeeking ? 5 : 2);
+  }
+
+  // ==================== 房間互動熱點 ====================
+
+  private handleHotspotTap(hotspot: RoomHotspotConfig, bounds: HotspotBounds): void {
+    if (this.isBathingMode || this.isPoopSequence) return;
+    const state = this.petManager.getState();
+    if (state.isSleeping) {
+      this.onToast?.('噓～狗狗正在睡覺，別吵醒牠囉 💤');
+      return;
+    }
+
+    const period = this.dayNightSystem.getCurrentPeriod();
+    const fx = this.hotspotSystem.playEffects(hotspot, bounds, period);
+    if (fx.glowOn !== undefined || fx.landing) {
+      this.soundManager?.playClick();
+    }
+    this.soundManager?.playPop();
+
+    const res = this.petManager.claimRoomHotspot(hotspot.id);
+    const rewards = res.floatingTexts ?? [];
+    rewards.forEach((ft, i) =>
+      this.time.delayedCall(i * 180, () =>
+        showSceneFloatingText(this, bounds.x, bounds.y - bounds.h * 0.2 - i * 4, ft.text, ft.tone)
+      )
+    );
+    if (rewards.length > 0) {
+      this.soundManager?.playHappy();
+    }
+    this.hotspotSystem.refreshHints();
+
+    const lines = hotspot.periodLines?.[period] ?? hotspot.lines;
+    const line = lines[Math.floor(Math.random() * lines.length)];
+    this.onToast?.(rewards.length > 0 ? `${line}（今日首次發現 ✨）` : line);
+
+    this.reactToHotspot(hotspot, bounds, fx.landing);
+  }
+
+  /** 狗狗走到熱點下方抬頭看（或走到掉落物旁邊聞聞），興奮型熱點會跳一跳汪汪 */
+  private reactToHotspot(
+    hotspot: RoomHotspotConfig,
+    bounds: HotspotBounds,
+    landing?: { x: number; y: number }
+  ): void {
+    const canReact =
+      this.currentMood === 'normal' &&
+      !this.isPlayingAction &&
+      !this.isPoopSequence &&
+      !this.isBathingMode &&
+      !this.isHoldPetting &&
+      !this.isWalkingToBed &&
+      !this.petManager.getState().isLonely;
+    if (!canReact) return;
+
+    this.clearAttentionBubble();
+    this.wanderTimer?.remove();
+    this.isHotspotReacting = true;
+    // 保險：被其他動作打斷（餵食、洗澡…）時 5 秒後自動恢復閒晃
+    this.hotspotReactTimer?.remove();
+    this.hotspotReactTimer = this.time.delayedCall(5000, () => this.finishHotspotReaction());
+
+    let targetX: number;
+    let targetY: number;
+    if (landing) {
+      // 站在掉落物旁邊（靠小窩那側空間不夠時改站右邊）
+      const side = landing.x > this.petSprite.x && landing.x - 64 >= this.bedX + 92 ? -1 : 1;
+      targetX = Phaser.Math.Clamp(landing.x + side * 64, this.walkMinX, this.walkMaxX);
+      targetY = Phaser.Math.Clamp(landing.y + 4, this.walkMinY, this.walkMaxY);
+    } else {
+      targetX = Phaser.Math.Clamp(bounds.x, this.walkMinX, this.walkMaxX);
+      targetY = this.walkMinY + 6;
+    }
+    // 小窩在左側地板：別走到小窩後面造成狗狗疊在小窩上
+    targetX = Math.max(targetX, this.bedX + 92);
+
+    this.walkTo(targetX, targetY, () => {
+      if (!this.isHotspotReacting) return;
+      if (landing) {
+        // 面向掉落物低頭聞聞
+        this.applyMoodAnimation('normal', false);
+        this.petSprite.setFlipX(landing.x < this.petSprite.x);
+      } else {
+        // 背對鏡頭抬頭看家具，搖尾巴
+        this.setPetVisual('pet_extra', 2);
+        this.petSprite.setFlipX(bounds.x < this.petSprite.x);
+      }
+
+      if (hotspot.reaction === 'excited') {
+        this.soundManager?.playHappyBark();
+        this.tweens.add({
+          targets: this.petSprite,
+          y: this.petSprite.y - 14,
+          duration: 150,
+          yoyo: true,
+          repeat: 1,
+          ease: 'Quad.easeOut'
+        });
+      } else {
+        this.tweens.add({
+          targets: this.petSprite,
+          angle: { from: -4, to: 4 },
+          duration: 260,
+          yoyo: true,
+          repeat: 1,
+          ease: 'Sine.easeInOut',
+          onComplete: () => this.petSprite.setAngle(0)
+        });
+      }
+
+      this.hotspotReactTimer?.remove();
+      this.hotspotReactTimer = this.time.delayedCall(1700, () => this.finishHotspotReaction());
+    });
+  }
+
+  private finishHotspotReaction(): void {
+    if (!this.isHotspotReacting) return;
+    this.isHotspotReacting = false;
+    this.hotspotReactTimer?.remove();
+    this.hotspotReactTimer = undefined;
+    if (
+      this.currentMood === 'normal' &&
+      !this.isPlayingAction &&
+      !this.isBathingMode &&
+      !this.isHoldPetting &&
+      !this.isWalkingToBed
+    ) {
+      this.petSprite.setAngle(0);
+      this.applyMoodAnimation('normal', false);
+    }
+    this.scheduleNextWander();
   }
 
   // ==================== 才藝訓練演出、深夜彩蛋與手機搖一搖甩毛 ====================
