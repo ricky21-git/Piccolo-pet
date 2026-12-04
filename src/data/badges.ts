@@ -377,7 +377,7 @@ export const BADGE_CONFIGS: readonly BadgeConfig[] = [
     name: '小寶藏收藏家',
     description: `收集全部 ${DOG_GIFTS.length} 種狗狗小禮物`,
     target: DOG_GIFTS.length,
-    reward: 120,
+    reward: 200,
     progress: (c) => c.state.foundDogGifts.filter((id) => DOG_GIFT_IDS.has(id)).length
   },
   {

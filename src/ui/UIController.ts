@@ -42,7 +42,7 @@ import {
 import { OUTFIT_CHANGED_EVENT } from '../managers/OutfitManager';
 import { OUTFIT_SHEET_LAYOUT } from '../data/outfitSheetLayout';
 import { BADGE_CONFIGS, BADGE_GROUPS, getBadgeConfig } from '../data/badges';
-import { DOG_GIFTS, DOG_GIFT_RARITY_LABELS, getDogGiftAssetPath, type DogGiftRarity } from '../data/dogGifts';
+import { DOG_GIFTS, getDogGiftAssetPath, type DogGiftRarity } from '../data/dogGifts';
 import {
   formatMiniGameStatDeltas,
   getMiniGameConfig,
@@ -2090,37 +2090,44 @@ export class UIController {
         .filter(Boolean)
         .join('、');
 
-    const cards = [...DOG_GIFTS]
-      .sort((a, b) => rarityOrder.indexOf(a.rarity) - rarityOrder.indexOf(b.rarity))
-      .map((g) => {
-        const unlocked = foundSet.has(g.id);
-        const count = state.dogGiftCounts[g.id] ?? 0;
-        const classes = ['codex-card', unlocked ? '' : 'is-locked', g.rarity === 'rare' ? 'is-rare' : '']
-          .filter(Boolean)
-          .join(' ');
-        return `
-          <div class="${classes}">
-            <div class="codex-thumb-wrap">
-              <img class="codex-thumb" src="${import.meta.env.BASE_URL}${getDogGiftAssetPath(g.id)}" alt="${unlocked ? g.name : '尚未收到'}" loading="lazy" />
-            </div>
-            <div class="codex-name">${unlocked ? `${g.icon} ${g.name}` : '？？？'}</div>
-            <div class="codex-times"><span class="codex-time-tag">${DOG_GIFT_RARITY_LABELS[g.rarity]}</span></div>
-            <div class="codex-quote">${unlocked ? describeReward(g.reward) : '狗狗心情好時會叼來喔'}</div>
-            ${unlocked ? `<div class="codex-count-tag">收到 ${count} 次</div>` : ''}
+    const renderCard = (g: (typeof DOG_GIFTS)[number]): string => {
+      const unlocked = foundSet.has(g.id);
+      const count = state.dogGiftCounts[g.id] ?? 0;
+      const classes = ['codex-card', unlocked ? '' : 'is-locked', g.rarity === 'rare' ? 'is-rare' : '']
+        .filter(Boolean)
+        .join(' ');
+      return `
+        <div class="${classes}">
+          <div class="codex-thumb-wrap">
+            <img class="codex-thumb" src="${import.meta.env.BASE_URL}${getDogGiftAssetPath(g.id)}" alt="${unlocked ? g.name : '尚未收到'}" loading="lazy" />
           </div>
+          <div class="codex-name">${unlocked ? `${g.icon} ${g.name}` : '？？？'}</div>
+          <div class="codex-quote">${unlocked ? describeReward(g.reward) : '狗狗心情好時會叼來喔'}</div>
+          ${unlocked ? `<div class="codex-count-tag">收到 ${count} 次</div>` : ''}
+        </div>
+      `;
+    };
+
+    const rarityTitles: Record<DogGiftRarity, string> = {
+      common: '🌿 常見',
+      uncommon: '🌼 少見',
+      rare: '✨ 稀有'
+    };
+    this.codexListEl.innerHTML = rarityOrder
+      .map((rarity) => {
+        const items = DOG_GIFTS.filter((g) => g.rarity === rarity);
+        const secFound = items.filter((g) => foundSet.has(g.id)).length;
+        return `
+          <section class="codex-section">
+            <div class="codex-section-title">
+              <span>${rarityTitles[rarity]}</span>
+              <span>${secFound} / ${items.length}</span>
+            </div>
+            <div class="codex-grid">${items.map(renderCard).join('')}</div>
+          </section>
         `;
       })
       .join('');
-
-    this.codexListEl.innerHTML = `
-      <section class="codex-section">
-        <div class="codex-section-title">
-          <span>🎁 狗狗叼來的小禮物</span>
-          <span>${found} / ${total}</span>
-        </div>
-        <div class="codex-grid">${cards}</div>
-      </section>
-    `;
   }
 
   /** 渲染公園遭遇圖鑑（已遇過顯示原圖與互動台詞，未遇過顯示剪影與出現時段提示） */

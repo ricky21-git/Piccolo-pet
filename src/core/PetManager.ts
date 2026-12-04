@@ -29,6 +29,7 @@ import {
   DOG_GIFT_COOLDOWN_MS,
   DOG_GIFT_DAILY_LIMIT,
   DOG_GIFT_MIN_HAPPINESS,
+  DOG_GIFT_UNFOUND_WEIGHT_MULTIPLIER,
   getDogGift,
   isDogGiftDevForce,
   type DogGiftConfig
@@ -1337,11 +1338,14 @@ export class PetManager {
 
   /** 依權重抽一個禮物，並記下今天送了一次（放下前就計數，重開也不會一直送） */
   takeDogGift(): DogGiftConfig {
-    const total = DOG_GIFTS.reduce((sum, g) => sum + g.weight, 0);
+    const found = new Set(this.state.foundDogGifts);
+    const weightOf = (g: DogGiftConfig) =>
+      g.weight * (found.has(g.id) ? 1 : DOG_GIFT_UNFOUND_WEIGHT_MULTIPLIER);
+    const total = DOG_GIFTS.reduce((sum, g) => sum + weightOf(g), 0);
     let roll = Math.random() * total;
     let pick = DOG_GIFTS[0];
     for (const g of DOG_GIFTS) {
-      roll -= g.weight;
+      roll -= weightOf(g);
       if (roll < 0) {
         pick = g;
         break;
