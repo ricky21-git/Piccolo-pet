@@ -34,6 +34,7 @@ import {
   isDogGiftDevForce,
   type DogGiftConfig
 } from '../data/dogGifts';
+import { SNOW_WATCH_REWARD } from '../data/weather';
 import { StorageService } from './StorageService';
 import { getRoomHotspot } from '../data/roomHotspots';
 import { getActiveHoliday, isChristmasGiftDay } from '../data/holidays';
@@ -297,7 +298,8 @@ export class PetManager {
       dogGiftCountToday: 0,
       lastDogGiftAt: 0,
       foundDogGifts: [],
-      dogGiftCounts: {}
+      dogGiftCounts: {},
+      snowWatchDate: ''
     };
   }
 
@@ -483,7 +485,8 @@ export class PetManager {
         foundDogGifts: Array.isArray(raw.foundDogGifts)
           ? raw.foundDogGifts.filter((id): id is string => typeof id === 'string')
           : [],
-        dogGiftCounts: this.sanitizeDogGiftCounts(raw.dogGiftCounts, raw.foundDogGifts)
+        dogGiftCounts: this.sanitizeDogGiftCounts(raw.dogGiftCounts, raw.foundDogGifts),
+        snowWatchDate: typeof raw.snowWatchDate === 'string' ? raw.snowWatchDate : ''
       };
 
       this.ensureDailyTasksCurrent();
@@ -1410,6 +1413,34 @@ export class PetManager {
       success: true,
       floatingTexts,
       message: `${isNew ? '✨ 新發現！' : ''}收下狗狗送的 ${gift.icon} ${gift.name}${extra}${found}`
+    };
+  }
+
+  // ==================== ❄️ 窗外下雪 ====================
+
+  /** 今天還沒領過看雪獎勵 */
+  isSnowWatchRewardAvailable(): boolean {
+    return this.state.snowWatchDate !== this.getTodayKey();
+  }
+
+  /** 下雪天狗狗第一次跑到窗邊看雪：每天一次小獎勵 */
+  claimSnowWatch(): ActionResult {
+    if (!this.isSnowWatchRewardAvailable()) {
+      return { success: false, message: '❄️ 狗狗又跑到窗邊看雪了，看得好入迷～' };
+    }
+    this.state.snowWatchDate = this.getTodayKey();
+    const { coins, happiness } = SNOW_WATCH_REWARD;
+    this.state.coins += coins;
+    this.state.happiness = this.clamp(this.state.happiness + happiness);
+    void this.save();
+    this.notify();
+    return {
+      success: true,
+      floatingTexts: [
+        { text: `+${coins} 🪙`, tone: 'coin' },
+        { text: `+${happiness} 心情`, tone: 'good' }
+      ],
+      message: `❄️ 下雪了！狗狗趴在窗邊看雪看得好入迷（今日首次 +${coins} 🪙）`
     };
   }
 

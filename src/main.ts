@@ -6,6 +6,7 @@ import { createGameConfig } from './game/config';
 import { SoundManager } from './managers/SoundManager';
 import { UIController } from './ui/UIController';
 import { setDogGiftDevForce } from './data/dogGifts';
+import { setWeatherDevOverride } from './data/weather';
 import { setHolidayDevOverride } from './data/holidays';
 
 /** 註冊 PWA Service Worker，偵測新版本時顯示底部可點擊更新提示條 */
@@ -67,6 +68,11 @@ async function bootstrap(): Promise<void> {
         params.has('giftday')
       );
       console.info(`[DEV] 節日活動：${holidayParam ?? 'christmas'}${params.has('giftday') ? '（禮物日）' : ''}`);
+    }
+    // ?weather=snow|none：強制窗外下雪或不下雪
+    const weather = params.get('weather');
+    if (weather === 'snow' || weather === 'none') {
+      setWeatherDevOverride(weather);
     }
     // ?dogGift：狗狗有空就叼小禮物來（忽略冷卻、每日次數與機率）
     if (params.has('dogGift')) {

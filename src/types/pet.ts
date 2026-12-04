@@ -255,6 +255,8 @@ export interface PetState {
   foundDogGifts: string[];
   /** 每種狗狗小禮物收過的次數 */
   dogGiftCounts: Record<string, number>;
+  /** 下雪天看雪獎勵領取日期 (YYYY-MM-DD) */
+  snowWatchDate: string;
 }
 
 /** 終身累計統計：獎章牆用，只增不減 */
