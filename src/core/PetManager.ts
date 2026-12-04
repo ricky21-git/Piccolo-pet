@@ -35,6 +35,13 @@ import {
   type DogGiftConfig
 } from '../data/dogGifts';
 import { SNOW_WATCH_REWARD } from '../data/weather';
+import {
+  FIREWORKS_WATCH_REWARD,
+  getNewYearKey,
+  isFireworksTime,
+  isRedEnvelopeDay,
+  RED_ENVELOPE_REWARD
+} from '../data/newYear';
 import { StorageService } from './StorageService';
 import { getRoomHotspot } from '../data/roomHotspots';
 import { getActiveHoliday, isChristmasGiftDay } from '../data/holidays';
@@ -299,7 +306,9 @@ export class PetManager {
       lastDogGiftAt: 0,
       foundDogGifts: [],
       dogGiftCounts: {},
-      snowWatchDate: ''
+      snowWatchDate: '',
+      redEnvelopeYear: 0,
+      fireworksWatchYear: 0
     };
   }
 
@@ -486,7 +495,9 @@ export class PetManager {
           ? raw.foundDogGifts.filter((id): id is string => typeof id === 'string')
           : [],
         dogGiftCounts: this.sanitizeDogGiftCounts(raw.dogGiftCounts, raw.foundDogGifts),
-        snowWatchDate: typeof raw.snowWatchDate === 'string' ? raw.snowWatchDate : ''
+        snowWatchDate: typeof raw.snowWatchDate === 'string' ? raw.snowWatchDate : '',
+        redEnvelopeYear: typeof raw.redEnvelopeYear === 'number' ? raw.redEnvelopeYear : 0,
+        fireworksWatchYear: typeof raw.fireworksWatchYear === 'number' ? raw.fireworksWatchYear : 0
       };
 
       this.ensureDailyTasksCurrent();
@@ -1441,6 +1452,58 @@ export class PetManager {
         { text: `+${happiness} 心情`, tone: 'good' }
       ],
       message: `❄️ 下雪了！狗狗趴在窗邊看雪看得好入迷（今日首次 +${coins} 🪙）`
+    };
+  }
+
+  // ==================== 🎆 跨年活動 ====================
+
+  /** 新年紅包日（1/1～1/3）而且今年還沒領 */
+  canClaimRedEnvelope(): boolean {
+    return isRedEnvelopeDay() && this.state.redEnvelopeYear !== getNewYearKey();
+  }
+
+  /** 🧧 打開狗狗叼來的新年紅包 */
+  claimRedEnvelope(): ActionResult {
+    if (!this.canClaimRedEnvelope()) return { success: false, message: '' };
+    this.state.redEnvelopeYear = getNewYearKey();
+    const { coins, happiness } = RED_ENVELOPE_REWARD;
+    this.state.coins += coins;
+    this.state.happiness = this.clamp(this.state.happiness + happiness);
+    void this.save();
+    this.notify();
+    return {
+      success: true,
+      floatingTexts: [
+        { text: `+${coins} 🪙`, tone: 'coin' },
+        { text: `+${happiness} 心情`, tone: 'good' }
+      ],
+      message: `🧧 新年快樂！狗狗給你的紅包裡有 ${coins} 🪙，祝你發發發～`
+    };
+  }
+
+  /** 跨年夜還沒陪狗狗看過煙火（今年的獎勵還沒領） */
+  isFireworksWatchRewardAvailable(): boolean {
+    return isFireworksTime() && this.state.fireworksWatchYear !== getNewYearKey();
+  }
+
+  /** 🎆 跨年夜第一次和狗狗一起看煙火 */
+  claimFireworksWatch(): ActionResult {
+    if (!this.isFireworksWatchRewardAvailable()) {
+      return { success: false, message: '' };
+    }
+    this.state.fireworksWatchYear = getNewYearKey();
+    const { coins, happiness } = FIREWORKS_WATCH_REWARD;
+    this.state.coins += coins;
+    this.state.happiness = this.clamp(this.state.happiness + happiness);
+    void this.save();
+    this.notify();
+    return {
+      success: true,
+      floatingTexts: [
+        { text: `+${coins} 🪙`, tone: 'coin' },
+        { text: `+${happiness} 心情`, tone: 'good' }
+      ],
+      message: `🎆 狗狗和你一起看跨年煙火！尾巴搖個不停（+${coins} 🪙）`
     };
   }
 

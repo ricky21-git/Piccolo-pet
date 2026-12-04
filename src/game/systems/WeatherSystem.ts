@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { isSnowDay, SNOW_WINDOWS } from '../../data/weather';
+import { getSnowWindows, isSnowDay } from '../../data/weather';
 import type { DayNightSystem } from './DayNightSystem';
 
 /** 房間背景容器在 depth 0～1，雪要在背景之上、聖誕樹（7）與家具之下 */
@@ -79,7 +79,7 @@ export class WeatherSystem {
   }
 
   private mount(): void {
-    const polys = SNOW_WINDOWS[this.dayNight.getCurrentTheme()];
+    const polys = getSnowWindows(this.dayNight.getCurrentTheme());
     if (!polys?.length) return;
     this.scale = this.dayNight.getRoomScale();
 

@@ -257,6 +257,10 @@ export interface PetState {
   dogGiftCounts: Record<string, number>;
   /** 下雪天看雪獎勵領取日期 (YYYY-MM-DD) */
   snowWatchDate: string;
+  /** 已領新年紅包的年份（0 = 還沒領過） */
+  redEnvelopeYear: number;
+  /** 已領跨年煙火獎勵的年份（0 = 還沒領過） */
+  fireworksWatchYear: number;
 }
 
 /** 終身累計統計：獎章牆用，只增不減 */

@@ -16,6 +16,10 @@ import { RoomHotspotSystem, type HotspotBounds } from '../systems/RoomHotspotSys
 import { HolidayDecorSystem } from '../systems/HolidayDecorSystem';
 import { WeatherSystem } from '../systems/WeatherSystem';
 import { getSnowWindowCenterX } from '../../data/weather';
+import { getWindowCenterX } from '../../data/roomWindows';
+import { FireworksSystem } from '../systems/FireworksSystem';
+import { getNewYearKey, isNewYearMidnightDev } from '../../data/newYear';
+import type { ActionResult } from '../../types/pet';
 import { FetchToy } from '../systems/FetchToySystem';
 import { getDogGiftTextureKey, isDogGiftDevForce } from '../../data/dogGifts';
 import type { RoomHotspotConfig } from '../../data/roomHotspots';
@@ -37,6 +41,8 @@ const THOUGHT_BUBBLE_OFFSET_Y = 134;
 const BED_CLEARANCE_X = 92;
 /** 狗狗叼禮物：每 4 秒檢查一次，符合條件時的觸發機率（平均約 2 分多鐘） */
 const DOG_GIFT_CHECK_CHANCE = 0.03;
+/** 狗狗叼來的節日禮物種類 */
+type HolidayGiftKind = 'christmas' | 'redEnvelope';
 /** 下雪天第一次（有獎勵）每 4 秒跑去看雪的機率，與之後偶爾再去看的機率、間隔、停留時間 */
 const SNOW_WATCH_FIRST_CHANCE = 0.35;
 const SNOW_WATCH_CHANCE = 0.04;
@@ -82,8 +88,13 @@ export class RoomScene extends Phaser.Scene {
   private hotspotSystem!: RoomHotspotSystem;
   private holidayDecor!: HolidayDecorSystem;
   private weatherSystem!: WeatherSystem;
-  /** 上次自己跑去窗邊看雪的時間（scene time） */
-  private lastSnowWatchAt = -Infinity;
+  private fireworksSystem!: FireworksSystem;
+  /** 上次自己跑去窗邊看雪／看煙火的時間（scene time） */
+  private lastWindowWatchAt = -Infinity;
+  /** 用來偵測遊戲開著時跨過午夜進入新年 */
+  private lastSeenYear = new Date().getFullYear();
+  /** 地上那份節日禮物是聖誕禮物還是新年紅包 */
+  private holidayGiftKind: HolidayGiftKind = 'christmas';
   private unsubscribe?: () => void;
 
   private petSprite!: Phaser.GameObjects.Sprite;
@@ -230,6 +241,12 @@ export class RoomScene extends Phaser.Scene {
     this.holidayDecor = new HolidayDecorSystem(this, this.dayNightSystem);
     // 窗外天氣（冬天下雪），只畫在窗戶玻璃範圍內
     this.weatherSystem = new WeatherSystem(this, this.dayNightSystem);
+    // 跨年夜窗外煙火
+    this.fireworksSystem = new FireworksSystem(this, this.dayNightSystem);
+    this.lastSeenYear = new Date().getFullYear();
+    if (isNewYearMidnightDev()) {
+      this.time.delayedCall(5000, () => this.celebrateNewYear());
+    }
 
     // 1.5 繪製左側地板角落溫馨寵物小窩（依目前存檔款式繪製，高度貼齊背景地板）
     this.bedY = this.computeBedY();
@@ -270,6 +287,8 @@ export class RoomScene extends Phaser.Scene {
       callback: () => {
         this.maybePresentChristmasGift();
         this.maybePresentDogGift();
+        this.checkNewYearMidnight();
+        this.maybeWatchFireworks();
         this.maybeWatchSnow();
       }
     });
@@ -313,6 +332,7 @@ export class RoomScene extends Phaser.Scene {
       this.hotspotSystem.destroy();
       this.holidayDecor.destroy();
       this.weatherSystem.destroy();
+      this.fireworksSystem.destroy();
       this.dayNightSystem.destroy();
       this.game.events.off('pet-action', this.handleExternalAction, this);
       this.game.events.off('refresh-daynight', this.handleRefreshDayNight, this);
@@ -332,6 +352,7 @@ export class RoomScene extends Phaser.Scene {
     this.syncBedDepth();
     this.holidayDecor?.update();
     this.weatherSystem?.update(delta);
+    this.fireworksSystem?.update(delta);
     this.fetchToy?.update();
     this.dogGiftItem?.update();
     if (this.hotspotSystem && this.petManager) {
@@ -2540,19 +2561,47 @@ export class RoomScene extends Phaser.Scene {
     if (!this.petManager || !this.weatherSystem?.isSnowingHere()) return;
     if (!this.canStartAutonomousEvent()) return;
     const firstToday = this.petManager.isSnowWatchRewardAvailable();
-    if (!firstToday && this.time.now - this.lastSnowWatchAt < SNOW_WATCH_COOLDOWN_MS) return;
+    if (!firstToday && this.time.now - this.lastWindowWatchAt < SNOW_WATCH_COOLDOWN_MS) return;
     if (Math.random() > (firstToday ? SNOW_WATCH_FIRST_CHANCE : SNOW_WATCH_CHANCE)) return;
     const windowX = getSnowWindowCenterX(this.dayNightSystem.getCurrentTheme());
     if (windowX === null) return;
-    this.lastSnowWatchAt = this.time.now;
-    this.watchSnowAtWindow(windowX);
+    this.lastWindowWatchAt = this.time.now;
+    this.watchOutWindow(windowX, () => this.petManager.claimSnowWatch());
+  }
+
+  /** 每 4 秒檢查：跨年夜窗外放煙火時跑去窗邊看（當年第一次很快就會去，有獎勵） */
+  private maybeWatchFireworks(): void {
+    if (!this.petManager || !this.fireworksSystem?.isShowingHere()) return;
+    if (!this.canStartAutonomousEvent()) return;
+    const first = this.petManager.isFireworksWatchRewardAvailable();
+    if (!first && this.time.now - this.lastWindowWatchAt < SNOW_WATCH_COOLDOWN_MS) return;
+    if (Math.random() > (first ? SNOW_WATCH_FIRST_CHANCE : SNOW_WATCH_CHANCE)) return;
+    const windowX = getWindowCenterX(this.dayNightSystem.getCurrentTheme());
+    if (windowX === null) return;
+    this.lastWindowWatchAt = this.time.now;
+    this.watchOutWindow(windowX, () => this.petManager.claimFireworksWatch());
+  }
+
+  /** 遊戲開著時跨過午夜：放一大串煙火祝新年快樂 */
+  private checkNewYearMidnight(): void {
+    const year = new Date().getFullYear();
+    if (year === this.lastSeenYear) return;
+    this.lastSeenYear = year;
+    this.celebrateNewYear();
+  }
+
+  private celebrateNewYear(): void {
+    this.fireworksSystem?.celebrate();
+    this.soundManager?.playHappyBark();
+    this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 108, 5);
+    this.onToast?.(`🎉 新年快樂！${getNewYearKey()} 年也請多多陪伴狗狗喔～`);
   }
 
   /**
-   * 走到窗戶下方背對鏡頭看雪、搖尾巴。沿用熱點反應的狀態（isHotspotReacting），
-   * 所以照顧動作、丟玩具等都能直接打斷，結束後回到閒晃。
+   * 走到窗戶下方背對鏡頭看窗外（下雪、煙火）、搖尾巴，抵達時呼叫 claim 領當天／當年第一次的獎勵。
+   * 沿用熱點反應的狀態（isHotspotReacting），所以照顧動作、丟玩具等都能直接打斷，結束後回到閒晃。
    */
-  private watchSnowAtWindow(windowLogicalX: number): void {
+  private watchOutWindow(windowLogicalX: number, claim: () => ActionResult): void {
     this.clearAttentionBubble();
     this.wanderTimer?.remove();
     this.isHotspotReacting = true;
@@ -2576,7 +2625,7 @@ export class RoomScene extends Phaser.Scene {
         onComplete: () => this.petSprite.setAngle(0)
       });
 
-      const res = this.petManager.claimSnowWatch();
+      const res = claim();
       if (res.success) {
         this.soundManager?.playHappy();
         const at = { x: this.petSprite.x, y: this.petSprite.y - 120 };
@@ -2596,28 +2645,62 @@ export class RoomScene extends Phaser.Scene {
   /** 聖誕禮物日每 4 秒檢查一次：狗狗醒著、沒在忙時走到前面放下禮物 */
   private maybePresentChristmasGift(): void {
     if (this.christmasGift?.active) return;
-    if (!this.petManager?.canClaimChristmasGift()) return;
+    const kind = this.getPendingHolidayGift();
+    if (!kind) return;
     if (!this.canStartAutonomousEvent()) return;
 
     this.wanderTimer?.remove();
     this.walkTo(this.basePetX, this.frontPetY, () => {
-      if (this.christmasGift?.active || !this.petManager.canClaimChristmasGift()) return;
+      if (this.christmasGift?.active || this.getPendingHolidayGift() !== kind) return;
       this.applyMoodAnimation(this.currentMood, false);
       this.petSprite.setFlipX(false);
       this.spawnChristmasGift(
         Phaser.Math.Clamp(this.petSprite.x + 80, this.walkMinX, this.walkMaxX + 24),
-        this.petSprite.y
+        this.petSprite.y,
+        kind
       );
       this.soundManager?.playHappyBark();
       this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 108, 3);
-      this.onToast?.('🎁 狗狗叼來一份聖誕禮物！點一下打開看看～');
+      this.onToast?.(
+        kind === 'christmas' ? '🎁 狗狗叼來一份聖誕禮物！點一下打開看看～' : '🧧 狗狗叼來一個新年紅包！點一下打開看看～'
+      );
       this.scheduleNextWander(6000);
     });
   }
 
-  private spawnChristmasGift(x: number, y: number): void {
+  /** 現在可以送的節日禮物（聖誕禮物優先，其次新年紅包） */
+  private getPendingHolidayGift(): HolidayGiftKind | null {
+    if (this.petManager?.canClaimChristmasGift()) return 'christmas';
+    if (this.petManager?.canClaimRedEnvelope()) return 'redEnvelope';
+    return null;
+  }
+
+  /** 新年紅包的像素圖（第一次用到時用程式畫出來） */
+  private ensureRedEnvelopeTexture(): string {
+    const key = 'red_envelope';
+    if (this.textures.exists(key)) return key;
+    const g = this.make.graphics({}, false);
+    // 16×20 像素：暗紅外框、紅色封身、上蓋、金色圓扣
+    g.fillStyle(0x5c0a0a).fillRect(0, 0, 16, 20);
+    g.fillStyle(0xd62f2f).fillRect(1, 1, 14, 18);
+    g.fillStyle(0x8f1212).fillTriangle(1, 1, 15, 1, 8, 9);
+    g.fillStyle(0x5c0a0a).fillRect(1, 1, 14, 1);
+    g.fillStyle(0xe85a4a).fillRect(2, 11, 1, 6);
+    g.fillStyle(0xffd34d).fillRect(6, 7, 4, 4);
+    g.fillStyle(0xc98a12).fillRect(7, 8, 2, 2);
+    g.fillStyle(0xffd34d).fillRect(3, 16, 10, 1);
+    g.generateTexture(key, 16, 20);
+    g.destroy();
+    this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
+    return key;
+  }
+
+  private spawnChristmasGift(x: number, y: number, kind: HolidayGiftKind): void {
+    this.holidayGiftKind = kind;
+    const texture = kind === 'christmas' ? 'xmas_gift' : this.ensureRedEnvelopeTexture();
     // 禮物畫在狗狗前面（狗狗深度 20～29），避免被身體擋住點不到
-    const gift = this.add.image(x, y - 70, 'xmas_gift').setOrigin(0.5, 1).setDepth(30).setAlpha(0);
+    const gift = this.add.image(x, y - 70, texture).setOrigin(0.5, 1).setDepth(30).setAlpha(0);
+    if (import.meta.env.DEV) console.info(`[DEV] 節日禮物放在 (${Math.round(x)}, ${Math.round(y - 18)})`);
     const baseScale = 36 / gift.height;
     gift.setScale(baseScale).setInteractive({ useHandCursor: true });
     this.christmasGift = gift;
@@ -2652,7 +2735,8 @@ export class RoomScene extends Phaser.Scene {
   }
 
   private openChristmasGift(gift: Phaser.GameObjects.Image): void {
-    const res = this.petManager.claimChristmasGift();
+    const res =
+      this.holidayGiftKind === 'christmas' ? this.petManager.claimChristmasGift() : this.petManager.claimRedEnvelope();
     this.tweens.killTweensOf(gift);
     gift.disableInteractive();
     this.tweens.add({

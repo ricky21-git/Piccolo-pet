@@ -7,6 +7,7 @@ import { SoundManager } from './managers/SoundManager';
 import { UIController } from './ui/UIController';
 import { setDogGiftDevForce } from './data/dogGifts';
 import { setWeatherDevOverride } from './data/weather';
+import { setNewYearDevOverride } from './data/newYear';
 import { setHolidayDevOverride } from './data/holidays';
 
 /** 註冊 PWA Service Worker，偵測新版本時顯示底部可點擊更新提示條 */
@@ -68,6 +69,11 @@ async function bootstrap(): Promise<void> {
         params.has('giftday')
       );
       console.info(`[DEV] 節日活動：${holidayParam ?? 'christmas'}${params.has('giftday') ? '（禮物日）' : ''}`);
+    }
+    // ?newyear=eve|day|midnight：強制跨年煙火／新年紅包日／模擬跨過午夜
+    const newYear = params.get('newyear');
+    if (newYear === 'eve' || newYear === 'day' || newYear === 'midnight') {
+      setNewYearDevOverride(newYear);
     }
     // ?weather=snow|none：強制窗外下雪或不下雪
     const weather = params.get('weather');
