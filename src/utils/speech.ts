@@ -88,7 +88,7 @@ export function beginMicSession(): void {
   micActive = true;
   restoreTimers.forEach((id) => window.clearTimeout(id));
   restoreTimers = [];
-  setAudioSessionType('play-and-record');
+  // 不主動切換音訊模式：iPhone 實測強制切成 play-and-record / playback 後，發音會「有在唸但沒聲音」
   logSpeech(`🎤 mic start session=${getAudioSession()?.type ?? '-'}`);
 }
 
@@ -100,9 +100,11 @@ export function beginMicSession(): void {
 function fixStuckSession(): void {
   if (micActive) return;
   const session = getAudioSession();
-  if (session && session.type === 'play-and-record') {
-    setAudioSessionType('playback');
-    logSpeech(`🔁 session play-and-record → ${session.type}`);
+  // 用完麥克風後恢復 Safari 預設的 auto（跟讀前在 auto 下發音正常）
+  if (session && session.type !== 'auto') {
+    const before = session.type;
+    setAudioSessionType('auto');
+    logSpeech(`🔁 session ${before} → ${session.type}`);
   }
 }
 
@@ -304,7 +306,6 @@ export function listenEnglish(handlers: ListenHandlers, local = false): () => vo
     }
     logSpeech(`🎤 recognition finished (result=${gotResult} error=${errored})`);
     endMicSession();
-    if (isIOS) nudgeReleaseMic();
     if (!gotResult && !errored) handlers.onError('no-speech');
     handlers.onEnd();
   };
@@ -343,25 +344,6 @@ export function listenEnglish(handlers: ListenHandlers, local = false): () => vo
     errored = true; // 使用者主動取消，不顯示「沒聽到聲音」
     finish();
   };
-}
-
-/**
- * iOS：辨識結束後麥克風有時仍被佔用。短暫要一次麥克風再立刻關掉，
- * 讓 Safari 重新計算收音狀態並放開麥克風（網站已授權時不會再跳詢問）。
- */
-function nudgeReleaseMic(): void {
-  if (!navigator.mediaDevices?.getUserMedia) return;
-  window.setTimeout(() => {
-    if (micActive) return;
-    navigator.mediaDevices
-      .getUserMedia({ audio: true })
-      .then((stream) => {
-        stream.getTracks().forEach((t) => t.stop());
-        logSpeech('🎤 iOS mic nudge released');
-        restoreOutputSession();
-      })
-      .catch(() => undefined);
-  }, 300);
 }
 
 const CONTRACTIONS: Record<string, string> = {
