@@ -3014,15 +3014,19 @@ body {
   }
 }
 
-/* 🗣️ 英文遊戲全螢幕：隱藏上方狀態列，讓遊戲舞台（含狗狗）撐滿整個畫面 */
-.app-shell.is-english-full .hud-header,
-.app-shell.is-english-full .install-banner,
-.app-shell.is-english-full .minigame-hud {
+/* 🎮 遊戲全螢幕（小遊戲、跑步）：隱藏上方狀態列，讓遊戲舞台撐滿整個畫面 */
+.app-shell.is-game-full .hud-header,
+.app-shell.is-game-full .install-banner {
   display: none !important;
 }
 
-.app-shell.is-english-full .stage-wrapper {
+.app-shell.is-game-full .stage-wrapper {
   padding: 6px;
+}
+
+/* 🗣️ 英文遊戲：題目卡有自己的分數列，隱藏小遊戲分數列 */
+.app-shell.is-english-full .minigame-hud {
+  display: none !important;
 }
 
 .eng-topbar {

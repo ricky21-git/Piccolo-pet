@@ -813,6 +813,11 @@ export class UIController {
       .join('');
   }
 
+  /** 遊戲中隱藏上方狀態列（飽食、心情等），讓遊戲區域撐滿整個螢幕 */
+  private setGameFullscreen(on: boolean): void {
+    document.getElementById('app')?.classList.toggle('is-game-full', on);
+  }
+
   /** 綁定跑步模式的高解析度 HUD 與結算卡 */
   private bindRunOverlay(): void {
     this.game.events.on(
@@ -822,6 +827,7 @@ export class UIController {
         this.updateRoomSwitchButton(this.petManager.getState());
         this.controlsDock.classList.toggle('hidden', inRun);
         this.runHudEl.classList.toggle('hidden', !inRun);
+        this.setGameFullscreen(inRun);
         this.refreshGameScale();
         this.runResultEl.classList.add('hidden');
         if (!inRun) return;
@@ -1184,7 +1190,9 @@ export class UIController {
       this.updateRoomSwitchButton(this.petManager.getState());
       this.controlsDock.classList.toggle('hidden', inMiniGame);
       this.miniGameHud.classList.toggle('hidden', !inMiniGame);
-      // 英文會話練習：全螢幕（隱藏上方狀態列），題目卡疊在場景上、下方露出狗狗
+      // 小遊戲全螢幕：隱藏上方狀態列，遊戲區域從螢幕頂端開始，畫面不會被擋到
+      this.setGameFullscreen(inMiniGame);
+      // 英文會話練習另外隱藏小遊戲分數列（題目卡有自己的分數列）
       document.getElementById('app')?.classList.toggle('is-english-full', inMiniGame && gameId === 'english');
       // 底部按鈕列顯示／隱藏會改變舞台大小，需通知 Phaser 重新計算畫布尺寸
       this.refreshGameScale();
