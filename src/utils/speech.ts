@@ -283,11 +283,11 @@ export function speakEnglish(text: string, slow = false): void {
   fixStuckSession();
   if (synth.paused) synth.resume();
   const voice = getSpeakVoice();
-  // iPhone Safari：只有「有影音在播放」時語音合成才有聲音（音效一結束就會被切斷），
-  // 所以發音期間循環播放靜音檔，唸完再停
+  // iPhone Safari：先用 <audio> 播一小段靜音檔喚醒播放，稍等再唸
+  // （實測：循環播放靜音檔時語音合成完全不會開始，所以只播一次）
   const seq = ++speakSeq;
   if (isIOS && !micActive) {
-    void primeAudio(true).then((ok) => {
+    void primeAudio(false).then((ok) => {
       if (ok) logSpeech('🔈 已喚醒播放');
       window.setTimeout(() => {
         if (seq === speakSeq) speakNow(synth, text, slow, voice);

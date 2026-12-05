@@ -96,10 +96,65 @@ export function maybeShowSpeechDebug(): void {
     );
   };
 
+  const LONG_TEXT =
+    'This is a long sentence for testing. One, two, three, four, five, six, seven, eight, nine, ten. If you hear the word finish, it worked. Finish.';
+  let loopAudio: HTMLAudioElement | null = null;
+  let beepCtx: AudioContext | null = null;
+
+  const beepLater = (label: string) => {
+    window.setTimeout(() => {
+      try {
+        const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        beepCtx ??= new Ctx();
+        void beepCtx.resume();
+        const osc = beepCtx.createOscillator();
+        const gain = beepCtx.createGain();
+        gain.gain.value = 0.15;
+        osc.frequency.value = 880;
+        osc.connect(gain).connect(beepCtx.destination);
+        osc.start();
+        osc.stop(beepCtx.currentTime + 0.15);
+        log(`${label} 🔔 嗶 ctx=${beepCtx.state}`);
+      } catch (err) {
+        log(`${label} 嗶失敗 ${(err as Error).name}`);
+      }
+    }, 2000);
+  };
+
+  const speakLong = (label: string, beep: boolean) => {
+    test(label, LONG_TEXT, 'en-US', null);
+    if (beep) beepLater(label);
+  };
+
+  const longTest = (n: number) => {
+    const label = `L${n}`;
+    if (synth && (synth.speaking || synth.pending)) synth.cancel();
+    loopAudio?.pause();
+    if (n === 1 || n === 5) {
+      speakLong(label, n === 5);
+      return;
+    }
+    const audio = new Audio(silentWavUrl());
+    audio.loop = n === 4;
+    if (n === 4) loopAudio = audio;
+    audio.onended = () => {
+      log(`${label} 靜音檔 ended`);
+      if (n === 3) window.setTimeout(() => speakLong(label, false), 100);
+    };
+    audio.play().then(
+      () => {
+        log(`${label} 靜音檔播放中 loop=${audio.loop}`);
+        if (n === 2 || n === 6) window.setTimeout(() => speakLong(label, n === 6), 300);
+        if (n === 4) window.setTimeout(() => speakLong(label, false), 300);
+      },
+      (err) => log(`${label} 靜音檔失敗 ${(err as Error).name}`)
+    );
+  };
+
   const extraLog: string[] = [];
   const log = (line: string) => {
     extraLog.push(`${new Date().toLocaleTimeString()} ${line}`);
-    if (extraLog.length > 20) extraLog.shift();
+    if (extraLog.length > 60) extraLog.shift();
     render();
   };
 
@@ -133,6 +188,16 @@ export function maybeShowSpeechDebug(): void {
         <button data-t="c">C 中文</button>
         <button data-t="d">D 先播靜音檔再唸</button>
         <button data-t="e">E 切 playback＋靜音檔再唸</button>
+      </div>
+      <div style="color:#facc15;margin-bottom:4px">長句測試（約 8 秒，聽是否完整唸完）</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">
+        <button data-t="l1">1 直接唸</button>
+        <button data-t="l2">2 靜音檔後唸</button>
+        <button data-t="l3">3 靜音檔播完才唸</button>
+        <button data-t="l4">4 循環靜音檔＋唸</button>
+        <button data-t="l5">5 直接唸＋2秒後嗶</button>
+        <button data-t="l6">6 靜音檔後唸＋2秒後嗶</button>
+        <button data-t="stop">⏹ 停</button>
         <button data-t="copy">📋 複製</button>
         <button data-t="min">➖ 縮小去玩</button>
         <button data-t="close">✕</button>
@@ -149,6 +214,12 @@ export function maybeShowSpeechDebug(): void {
     else if (t === 'b') test('B', 'Hello! This is test B.', 'en-US', getSpeakVoice());
     else if (t === 'c') test('C', '你好，這是中文測試。', 'zh-TW', null);
     else if (t === 'd' || t === 'e') primeThenSpeak(t.toUpperCase(), t === 'e');
+    else if (t && /^l[1-6]$/.test(t)) longTest(Number(t.slice(1)));
+    else if (t === 'stop') {
+      synth?.cancel();
+      loopAudio?.pause();
+      log('⏹ 停止');
+    }
     else if (t === 'copy') {
       const text = `${info()}\n---\n${[...speechLog, ...extraLog].join('\n')}`;
       void navigator.clipboard?.writeText(text).then(
