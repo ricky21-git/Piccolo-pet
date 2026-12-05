@@ -1,6 +1,7 @@
 import type Phaser from 'phaser';
 import type { PetManager } from '../core/PetManager';
 import type { SoundManager } from '../managers/SoundManager';
+import { BOOK_TOPIC_MIN } from '../scenes/EnglishScene';
 import type { EnglishFeedbackPayload, EnglishQuestionPayload, EnglishStartPayload, EnglishUiPayload } from '../scenes/EnglishScene';
 import { speakEnglish, stopSpeaking } from '../utils/speech';
 
@@ -95,6 +96,10 @@ export class EnglishQuizOverlay {
       p.reviewCount > 0
         ? `<button type="button" class="eng-topic eng-topic-review" data-eng="topic" data-topic="review">📕 錯題複習（${p.reviewCount} 題）</button>`
         : '';
+    const book =
+      p.bookCount >= BOOK_TOPIC_MIN
+        ? `<button type="button" class="eng-topic eng-topic-book" data-eng="topic" data-topic="book">📒 片語收藏本（${p.bookCount} 句）</button>`
+        : '';
     const speechNote = p.speech
       ? '🔊 會自動唸出英文（遊戲靜音時請按喇叭播放）'
       : '⚠️ 這個瀏覽器不支援發音，將不會出聽力題';
@@ -104,6 +109,7 @@ export class EnglishQuizOverlay {
         <div class="eng-sub">一局 10 題・答對 +10、連續答對加分、聽力題 +2</div>
         <button type="button" class="eng-topic eng-topic-mix" data-eng="topic" data-topic="mix">🎲 綜合（含錯題複習）</button>
         ${review}
+        ${book}
         <div class="eng-topic-grid">${chips}</div>
         <div class="eng-note">${speechNote}</div>
         <button type="button" class="eng-exit" data-eng="exit">↩ 回房間</button>

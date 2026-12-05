@@ -31,12 +31,15 @@ const PET_SCALE = 0.3;
 export type EnglishQuestionMode = 'reply' | 'say' | 'listen';
 
 /** 開局選主題：某個分類、綜合（mix）或只練錯題（review） */
-export type EnglishTopic = EnglishCategory | 'mix' | 'review';
+export type EnglishTopic = EnglishCategory | 'mix' | 'review' | 'book';
+/** 片語收藏本至少要有幾句才開放「收藏本」主題 */
+export const BOOK_TOPIC_MIN = 3;
 
 export interface EnglishStartPayload {
   type: 'start';
   categories: ReadonlyArray<{ id: EnglishCategory; emoji: string; name: string }>;
   reviewCount: number;
+  bookCount: number;
   speech: boolean;
 }
 
@@ -146,6 +149,7 @@ export class EnglishScene extends Phaser.Scene {
       type: 'start',
       categories: ENGLISH_CATEGORIES,
       reviewCount: this.petManager.getEnglishReview().length,
+      bookCount: this.petManager.getPhraseBook().length,
       speech: isSpeechAvailable()
     });
   }
@@ -160,7 +164,14 @@ export class EnglishScene extends Phaser.Scene {
       .filter((p): p is EnglishPhrase => !!p);
 
     let picked: EnglishPhrase[];
-    if (topic === 'review') {
+    if (topic === 'book') {
+      const book = this.petManager
+        .getPhraseBook()
+        .map((id) => getEnglishPhrase(id))
+        .filter((p): p is EnglishPhrase => !!p);
+      picked = Phaser.Utils.Array.Shuffle(book).slice(0, QUESTIONS_PER_ROUND);
+      this.topicLabel = '📒 片語收藏本';
+    } else if (topic === 'review') {
       picked = Phaser.Utils.Array.Shuffle([...review]).slice(0, QUESTIONS_PER_ROUND);
       this.topicLabel = '📕 錯題複習';
     } else if (topic === 'mix') {

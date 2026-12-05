@@ -288,10 +288,24 @@ export interface PetState {
   redEnvelopeYear: number;
   /** 已領跨年煙火獎勵的年份（0 = 還沒領過） */
   fireworksWatchYear: number;
+  /** 📜 今日英文小卡：當天抽到的句子與是否已打開 */
+  dailyPhrase: DailyPhraseState;
+  /** 📒 片語收藏本：打開過的每日一句題目 ID（依收集順序） */
+  phraseBook: string[];
   /** 🗣️ 英文會話錯題本：答錯的題目 ID（答對後移除），出題時優先複習 */
   englishReview: string[];
   /** 📔 狗狗日記：自動記錄的回憶（舊 → 新，最多保留 DIARY_MAX_ENTRIES 則） */
   diary: DiaryEntry[];
+}
+
+/** 今日英文小卡狀態（跨日自動重抽） */
+export interface DailyPhraseState {
+  /** 抽籤日期 (YYYY-MM-DD) */
+  date: string;
+  /** 抽到的題目 ID */
+  id: string;
+  /** 今天是否已經打開（領過獎勵） */
+  claimed: boolean;
 }
 
 /** 狗狗日記的一則回憶 */

@@ -4,12 +4,16 @@ import { ALBUM_MAX_PHOTOS, PhotoAlbumService } from '../core/PhotoAlbumService';
 import { getRoomThemeConfig } from '../data/rooms';
 import type { SoundManager } from '../managers/SoundManager';
 import type { AlbumPhoto, DiaryEntry } from '../types/pet';
+import { ENGLISH_CATEGORIES, ENGLISH_PHRASES, getEnglishPhrase, type EnglishPhrase } from '../data/englishPhrases';
+import { speakEnglish, stopSpeaking } from '../utils/speech';
 
 /** 照片縮小後的寬度（遊戲原生解析度 360x440，2 倍保留像素細節） */
 const PHOTO_WIDTH = 540;
 const PHOTO_QUALITY = 0.85;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+
+type DiaryTab = 'diary' | 'album' | 'phrases';
 
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -29,7 +33,9 @@ export class DiaryController {
   private photos: AlbumPhoto[] = [];
   private viewingPhotoId: string | null = null;
   private isCapturing = false;
-  private tab: 'diary' | 'album' = 'diary';
+  private tab: DiaryTab = 'diary';
+  /** 片語卡片目前顯示的句子 */
+  private cardPhrase: EnglishPhrase | null = null;
 
   private readonly modal = document.getElementById('diary-modal')!;
   private readonly listEl = document.getElementById('diary-list')!;
@@ -38,6 +44,10 @@ export class DiaryController {
   private readonly albumGrid = document.getElementById('album-grid')!;
   private readonly albumCountEl = document.getElementById('album-count')!;
   private readonly takePhotoBtn = document.getElementById('btn-take-photo') as HTMLButtonElement;
+  private readonly phraseView = document.getElementById('phrase-view')!;
+  private readonly phraseList = document.getElementById('phrase-list')!;
+  private readonly phraseCountEl = document.getElementById('phrase-count')!;
+  private readonly card = document.getElementById('phrase-card-modal')!;
   private readonly viewer = document.getElementById('photo-viewer')!;
   private readonly viewerImg = document.getElementById('photo-viewer-img') as HTMLImageElement;
   private readonly viewerCaption = document.getElementById('photo-viewer-caption')!;
@@ -61,7 +71,8 @@ export class DiaryController {
     this.modal.querySelectorAll<HTMLButtonElement>('[data-diary-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.soundManager.playClick();
-        this.switchTab(btn.dataset.diaryTab === 'album' ? 'album' : 'diary');
+        const tab = btn.dataset.diaryTab;
+        this.switchTab(tab === 'album' || tab === 'phrases' ? tab : 'diary');
       });
     });
     this.takePhotoBtn.addEventListener('click', () => void this.takePhoto());
@@ -77,6 +88,42 @@ export class DiaryController {
       closeViewer();
     });
     document.getElementById('photo-viewer-delete')!.addEventListener('click', () => void this.deleteViewingPhoto());
+
+    // 📜 今日英文小卡與片語收藏本
+    this.game.events.on('daily-phrase-show', () => {
+      const id = this.petManager.getState().dailyPhrase.id;
+      const phrase = getEnglishPhrase(id);
+      if (phrase) this.showPhraseCard(phrase, true);
+    });
+    const closeCard = () => {
+      stopSpeaking();
+      this.card.classList.add('hidden');
+    };
+    document.getElementById('phrase-card-backdrop')!.addEventListener('click', closeCard);
+    document.getElementById('phrase-card-close')!.addEventListener('click', () => {
+      this.soundManager.playClick();
+      closeCard();
+    });
+    document.getElementById('phrase-card-play')!.addEventListener('click', () => {
+      if (this.cardPhrase) speakEnglish(this.cardPhrase.en);
+    });
+    document.getElementById('phrase-card-slow')!.addEventListener('click', () => {
+      if (this.cardPhrase) speakEnglish(this.cardPhrase.en, true);
+    });
+    document.getElementById('phrase-card-book')!.addEventListener('click', () => {
+      this.soundManager.playClick();
+      closeCard();
+      this.tab = 'phrases';
+      this.open();
+    });
+    this.phraseList.addEventListener('click', (e) => {
+      const el = (e.target as HTMLElement).closest<HTMLElement>('[data-phrase]');
+      if (!el) return;
+      const phrase = getEnglishPhrase(el.dataset.phrase ?? '');
+      if (!phrase) return;
+      if (el.dataset.action === 'speak') speakEnglish(phrase.en);
+      else this.showPhraseCard(phrase, el.dataset.today === '1');
+    });
 
     // 數值每 10 分鐘更新也會觸發，只有日記開著且在回憶分頁時才重繪
     this.petManager.subscribe(() => {
@@ -94,9 +141,11 @@ export class DiaryController {
   close(): void {
     this.modal.classList.add('hidden');
     this.viewer.classList.add('hidden');
+    this.card.classList.add('hidden');
+    stopSpeaking();
   }
 
-  private switchTab(tab: 'diary' | 'album'): void {
+  private switchTab(tab: DiaryTab): void {
     this.tab = tab;
     this.modal.querySelectorAll<HTMLElement>('[data-diary-tab]').forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.diaryTab === tab);
@@ -104,8 +153,76 @@ export class DiaryController {
     });
     this.diaryView.classList.toggle('hidden', tab !== 'diary');
     this.albumView.classList.toggle('hidden', tab !== 'album');
+    this.phraseView.classList.toggle('hidden', tab !== 'phrases');
+    this.phraseCountEl.textContent = String(this.petManager.getPhraseBook().length);
     if (tab === 'diary') this.renderDiary();
-    else this.renderAlbum();
+    else if (tab === 'album') this.renderAlbum();
+    else this.renderPhrases();
+  }
+
+  // ==================== 📒 片語收藏本 ====================
+
+  private renderPhrases(): void {
+    const state = this.petManager.getState();
+    const book = this.petManager.getPhraseBook();
+    const today = state.dailyPhrase.claimed ? getEnglishPhrase(state.dailyPhrase.id) : undefined;
+    const todayHtml = today
+      ? `<button type="button" class="phrase-today" data-phrase="${today.id}" data-today="1">
+           <span class="phrase-today-label">📜 今日一句（點開重聽）</span>
+           <span class="phrase-row-en">${escapeHtml(today.en)}</span>
+           <span class="phrase-row-zh">${escapeHtml(today.zh)}</span>
+         </button>`
+      : '<div class="diary-empty">狗狗今天還沒叼英文小卡過來，在房間多陪牠一下吧！</div>';
+
+    const ids = new Set(book);
+    const sections = ENGLISH_CATEGORIES.map((cat) => {
+      const items = ENGLISH_PHRASES.filter((p) => p.cat === cat.id && ids.has(p.id));
+      if (items.length === 0) return '';
+      const total = ENGLISH_PHRASES.filter((p) => p.cat === cat.id).length;
+      const rows = items
+        .map(
+          (p) => `
+            <div class="phrase-row">
+              <button type="button" class="phrase-row-text" data-phrase="${p.id}">
+                <span class="phrase-row-en">${escapeHtml(p.en)}</span>
+                <span class="phrase-row-zh">${escapeHtml(p.zh)}</span>
+              </button>
+              <button type="button" class="eng-speak eng-speak-mini" data-phrase="${p.id}" data-action="speak" aria-label="播放">🔊</button>
+            </div>`
+        )
+        .join('');
+      return `
+        <section class="diary-day">
+          <div class="diary-day-title"><span>${cat.emoji} ${cat.name}</span><span>${items.length} / ${total}</span></div>
+          ${rows}
+        </section>`;
+    }).join('');
+
+    const summary = `<div class="album-hint">已收藏 ${book.length} / ${ENGLISH_PHRASES.length} 句・每天狗狗會叼一張新的英文小卡來</div>`;
+    this.phraseList.innerHTML = todayHtml + summary + (sections || '');
+  }
+
+  /** 顯示片語卡片；isToday = 今日英文小卡（標題不同） */
+  private showPhraseCard(phrase: EnglishPhrase, isToday: boolean): void {
+    this.cardPhrase = phrase;
+    const cat = ENGLISH_CATEGORIES.find((c) => c.id === phrase.cat);
+    const now = new Date();
+    document.getElementById('phrase-card-head')!.textContent = isToday
+      ? `📜 今日英文・${now.getMonth() + 1}/${now.getDate()}`
+      : '📒 片語收藏';
+    document.getElementById('phrase-card-cat')!.textContent = cat ? `${cat.emoji} ${cat.name}` : '';
+    document.getElementById('phrase-card-situation')!.textContent = phrase.zh;
+    const askEl = document.getElementById('phrase-card-ask')!;
+    askEl.textContent = phrase.ask ? `對方：“${phrase.ask}”` : '';
+    askEl.classList.toggle('hidden', !phrase.ask);
+    document.getElementById('phrase-card-en')!.textContent = phrase.en;
+    document.getElementById('phrase-card-tip')!.textContent = `💡 ${phrase.tip}`;
+    this.card.classList.remove('hidden');
+    if (!this.petManager.getState().isMuted) {
+      window.setTimeout(() => {
+        if (this.cardPhrase === phrase && !this.card.classList.contains('hidden')) speakEnglish(phrase.en);
+      }, 300);
+    }
   }
 
   // ==================== 📔 回憶 ====================

@@ -1012,14 +1012,41 @@
             <button id="diary-tab-album" class="diary-tab" type="button" role="tab" data-diary-tab="album">
               📸 相簿 <span id="album-count">0/30</span>
             </button>
+            <button id="diary-tab-phrases" class="diary-tab" type="button" role="tab" data-diary-tab="phrases">
+              📒 片語 <span id="phrase-count">0</span>
+            </button>
           </div>
           <div id="diary-view">
             <div id="diary-list" class="diary-list"></div>
+          </div>
+          <div id="phrase-view" class="hidden">
+            <div id="phrase-list" class="diary-list"></div>
           </div>
           <div id="album-view" class="hidden">
             <button id="btn-take-photo" class="shop-buy-btn album-take-btn" type="button">📸 幫狗狗拍一張</button>
             <div class="album-hint">拍下目前房間的畫面，最多保存 30 張（照片只存在這台裝置，不會包含在存檔碼裡）</div>
             <div id="album-grid" class="album-grid"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 📜 今日英文小卡 / 片語卡片 -->
+      <div id="phrase-card-modal" class="shop-modal hidden" role="dialog" aria-modal="true" aria-label="英文小卡">
+        <div class="shop-backdrop" id="phrase-card-backdrop"></div>
+        <div class="shop-panel phrase-card-panel">
+          <div id="phrase-card-head" class="phrase-card-head">📜 今日英文</div>
+          <div id="phrase-card-cat" class="phrase-card-cat"></div>
+          <div id="phrase-card-situation" class="phrase-card-situation"></div>
+          <div id="phrase-card-ask" class="phrase-card-ask hidden"></div>
+          <div id="phrase-card-en" class="phrase-card-en"></div>
+          <div class="eng-speak-row phrase-card-speak">
+            <button id="phrase-card-play" type="button" class="eng-speak">🔊 播放</button>
+            <button id="phrase-card-slow" type="button" class="eng-speak">🐢 慢速</button>
+          </div>
+          <div id="phrase-card-tip" class="eng-tip phrase-card-tip"></div>
+          <div class="photo-viewer-actions">
+            <button id="phrase-card-book" class="shop-buy-btn" type="button">📒 收藏本</button>
+            <button id="phrase-card-close" class="shop-buy-btn" type="button">好！</button>
           </div>
         </div>
       </div>

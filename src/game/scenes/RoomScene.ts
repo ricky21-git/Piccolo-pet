@@ -42,7 +42,9 @@ const BED_CLEARANCE_X = 92;
 /** 狗狗叼禮物：每 4 秒檢查一次，符合條件時的觸發機率（平均約 2 分多鐘） */
 const DOG_GIFT_CHECK_CHANCE = 0.03;
 /** 狗狗叼來的節日禮物種類 */
-type HolidayGiftKind = 'christmas' | 'redEnvelope';
+type HolidayGiftKind = 'christmas' | 'redEnvelope' | 'dailyPhrase';
+/** 進房間後至少過多久，狗狗才會叼今日英文小卡過來（避免一進門就跳出來） */
+const DAILY_PHRASE_DELAY_MS = 12000;
 /** 窗外有天氣時，當天第一次（有獎勵）每 4 秒跑去看的機率，與之後偶爾再去看的機率、間隔、停留時間 */
 const SNOW_WATCH_FIRST_CHANCE = 0.35;
 const SNOW_WATCH_CHANCE = 0.04;
@@ -216,6 +218,8 @@ export class RoomScene extends Phaser.Scene {
 
   // 回呼：讓外部 UI 可以顯示訊息氣泡與高解析度即時飄字
   private onToast?: (msg: string) => void;
+  /** 進入房間場景的時間（scene clock），用來延後今日英文小卡 */
+  private roomEnteredAt = 0;
   private onFloatingText?: (
     text: string,
     tone?: 'good' | 'coin' | 'warn',
@@ -232,6 +236,7 @@ export class RoomScene extends Phaser.Scene {
     this.petManager = this.registry.get('petManager') as PetManager;
     this.soundManager = this.registry.get('soundManager') as SoundManager | undefined;
     this.onToast = this.registry.get('onToast') as ((msg: string) => void) | undefined;
+    this.roomEnteredAt = this.time.now;
     this.onFloatingText = this.registry.get('onFloatingText') as
       | ((text: string, tone?: 'good' | 'coin' | 'warn', rx?: number, ry?: number) => void)
       | undefined;
@@ -2744,7 +2749,11 @@ export class RoomScene extends Phaser.Scene {
       this.soundManager?.playHappyBark();
       this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 108, 3);
       this.onToast?.(
-        kind === 'christmas' ? '🎁 狗狗叼來一份聖誕禮物！點一下打開看看～' : '🧧 狗狗叼來一個新年紅包！點一下打開看看～'
+        kind === 'christmas'
+          ? '🎁 狗狗叼來一份聖誕禮物！點一下打開看看～'
+          : kind === 'redEnvelope'
+            ? '🧧 狗狗叼來一個新年紅包！點一下打開看看～'
+            : '📜 狗狗叼來今天的英文小卡！點一下看看～'
       );
       this.scheduleNextWander(6000);
     });
@@ -2754,6 +2763,9 @@ export class RoomScene extends Phaser.Scene {
   private getPendingHolidayGift(): HolidayGiftKind | null {
     if (this.petManager?.canClaimChristmasGift()) return 'christmas';
     if (this.petManager?.canClaimRedEnvelope()) return 'redEnvelope';
+    if (this.time.now - this.roomEnteredAt >= DAILY_PHRASE_DELAY_MS && this.petManager?.canClaimDailyPhrase()) {
+      return 'dailyPhrase';
+    }
     return null;
   }
 
@@ -2777,13 +2789,36 @@ export class RoomScene extends Phaser.Scene {
     return key;
   }
 
+  /** 今日英文小卡的像素圖：米色卷軸卡片 + 藍色字跡 + 紅色緞帶 */
+  private ensurePhraseCardTexture(): string {
+    const key = 'phrase_card';
+    if (this.textures.exists(key)) return key;
+    const g = this.make.graphics({}, false);
+    // 20×16 像素
+    g.fillStyle(0x5d4037).fillRect(0, 1, 20, 14);
+    g.fillStyle(0xfff4d6).fillRect(1, 2, 18, 12);
+    g.fillStyle(0xe8d3a8).fillRect(1, 12, 18, 2);
+    g.fillStyle(0x3949ab).fillRect(3, 4, 9, 1).fillRect(3, 7, 12, 1).fillRect(3, 10, 7, 1);
+    g.fillStyle(0xd62f2f).fillRect(15, 0, 3, 6);
+    g.fillStyle(0x8f1212).fillRect(15, 5, 1, 2).fillRect(17, 5, 1, 2);
+    g.generateTexture(key, 20, 16);
+    g.destroy();
+    this.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
+    return key;
+  }
+
   private spawnChristmasGift(x: number, y: number, kind: HolidayGiftKind): void {
     this.holidayGiftKind = kind;
-    const texture = kind === 'christmas' ? 'xmas_gift' : this.ensureRedEnvelopeTexture();
+    const texture =
+      kind === 'christmas'
+        ? 'xmas_gift'
+        : kind === 'redEnvelope'
+          ? this.ensureRedEnvelopeTexture()
+          : this.ensurePhraseCardTexture();
     // 禮物畫在狗狗前面（狗狗深度 20～29），避免被身體擋住點不到
     const gift = this.add.image(x, y - 70, texture).setOrigin(0.5, 1).setDepth(30).setAlpha(0);
     if (import.meta.env.DEV) console.info(`[DEV] 節日禮物放在 (${Math.round(x)}, ${Math.round(y - 18)})`);
-    const baseScale = 36 / gift.height;
+    const baseScale = (kind === 'dailyPhrase' ? 30 : 36) / gift.height;
     gift.setScale(baseScale).setInteractive({ useHandCursor: true });
     this.christmasGift = gift;
 
@@ -2817,8 +2852,13 @@ export class RoomScene extends Phaser.Scene {
   }
 
   private openChristmasGift(gift: Phaser.GameObjects.Image): void {
+    const kind = this.holidayGiftKind;
     const res =
-      this.holidayGiftKind === 'christmas' ? this.petManager.claimChristmasGift() : this.petManager.claimRedEnvelope();
+      kind === 'christmas'
+        ? this.petManager.claimChristmasGift()
+        : kind === 'redEnvelope'
+          ? this.petManager.claimRedEnvelope()
+          : this.petManager.claimDailyPhrase();
     this.tweens.killTweensOf(gift);
     gift.disableInteractive();
     this.tweens.add({
@@ -2842,6 +2882,7 @@ export class RoomScene extends Phaser.Scene {
       )
     );
     this.onToast?.(res.message);
+    if (kind === 'dailyPhrase') this.game.events.emit('daily-phrase-show');
   }
 
   // ==================== 才藝訓練演出、深夜彩蛋與手機搖一搖甩毛 ====================

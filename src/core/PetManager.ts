@@ -26,7 +26,7 @@ import type {
 import { SKILL_IDS, SKILL_NAMES } from '../types/pet';
 import type { DiaryEntry } from '../types/pet';
 import { ENCOUNTER_CONFIGS } from '../data/encounters';
-import { getEnglishPhrase } from '../data/englishPhrases';
+import { ENGLISH_PHRASES, getEnglishPhrase, type EnglishPhrase } from '../data/englishPhrases';
 import { BADGE_CONFIGS, getBadgeConfig } from '../data/badges';
 import {
   DOG_GIFTS,
@@ -94,6 +94,8 @@ const CHRISTMAS_GIFT_HAPPINESS = 15;
 export const DIARY_MAX_ENTRIES = 300;
 /** 陪伴天數里程碑：當天（或錯過後 3 天內）打開遊戲會寫進日記 */
 const COMPANION_MILESTONES = [3, 7, 14, 30, 50, 100, 200, 365, 500, 730, 1000];
+/** 打開今日英文小卡的獎勵 */
+export const DAILY_PHRASE_REWARD = { coins: 5, happiness: 3 };
 
 /** 全部才藝熟練度歸零（新存檔 / 舊存檔補齊新才藝欄位用） */
 function createEmptySkills(): PetSkills {
@@ -293,6 +295,59 @@ export class PetManager {
     void this.save();
   }
 
+  // ==================== 📜 今日英文小卡 ====================
+
+  /** 今天的句子：跨日時從還沒收藏的句子裡抽一句（都收藏過就全部重抽），同一天固定不變 */
+  getTodayPhrase(): EnglishPhrase {
+    const today = this.getTodayKey();
+    const current = this.state.dailyPhrase;
+    const existing = current?.date === today ? getEnglishPhrase(current.id) : undefined;
+    if (existing) return existing;
+    const book = new Set(this.state.phraseBook ?? []);
+    const unseen = ENGLISH_PHRASES.filter((p) => !book.has(p.id));
+    const pool = unseen.length > 0 ? unseen : ENGLISH_PHRASES;
+    const phrase = pool[Math.floor(Math.random() * pool.length)];
+    this.state.dailyPhrase = { date: today, id: phrase.id, claimed: false };
+    void this.save();
+    return phrase;
+  }
+
+  /** 今天的小卡還沒打開 */
+  canClaimDailyPhrase(): boolean {
+    this.getTodayPhrase();
+    return !this.state.dailyPhrase.claimed;
+  }
+
+  /** 打開今日英文小卡：收進片語收藏本、領小獎勵、寫日記 */
+  claimDailyPhrase(): ActionResult & { phrase?: EnglishPhrase } {
+    const phrase = this.getTodayPhrase();
+    if (this.state.dailyPhrase.claimed) return { success: false, message: '', phrase };
+    this.state.dailyPhrase.claimed = true;
+    if (!Array.isArray(this.state.phraseBook)) this.state.phraseBook = [];
+    const isNew = !this.state.phraseBook.includes(phrase.id);
+    if (isNew) this.state.phraseBook.push(phrase.id);
+    const { coins, happiness } = DAILY_PHRASE_REWARD;
+    this.state.coins += coins;
+    this.state.happiness = this.clamp(this.state.happiness + happiness);
+    this.addDiary('📜', `今日英文：「${phrase.en}」（${phrase.zh}）`, `daily-phrase-${this.getTodayKey()}`);
+    void this.save();
+    this.notify();
+    return {
+      success: true,
+      phrase,
+      floatingTexts: [
+        { text: `+${coins} 🪙`, tone: 'coin' },
+        { text: `+${happiness} 心情`, tone: 'good' }
+      ],
+      message: `📜 今日英文已收進片語收藏本（${this.state.phraseBook.length} / ${ENGLISH_PHRASES.length}）`
+    };
+  }
+
+  /** 片語收藏本（依收集順序） */
+  getPhraseBook(): string[] {
+    return [...(this.state.phraseBook ?? [])];
+  }
+
   /** 一局結束後寫進日記（同一天只記第一局，避免洗版） */
   recordEnglishSession(topic: string, correct: number, total: number): void {
     this.addDiary('🗣️', `和狗狗一起練英文會話（${topic}），答對 ${correct} / ${total} 題`, `english-${this.getTodayKey()}`);
@@ -395,6 +450,8 @@ export class PetManager {
       redEnvelopeYear: 0,
       fireworksWatchYear: 0,
       englishReview: [],
+      dailyPhrase: { date: '', id: '', claimed: false },
+      phraseBook: [],
       diary: []
     };
   }
@@ -586,6 +643,16 @@ export class PetManager {
               : '',
         redEnvelopeYear: typeof raw.redEnvelopeYear === 'number' ? raw.redEnvelopeYear : 0,
         fireworksWatchYear: typeof raw.fireworksWatchYear === 'number' ? raw.fireworksWatchYear : 0,
+        dailyPhrase:
+          raw.dailyPhrase &&
+          typeof raw.dailyPhrase.date === 'string' &&
+          typeof raw.dailyPhrase.id === 'string' &&
+          getEnglishPhrase(raw.dailyPhrase.id)
+            ? { date: raw.dailyPhrase.date, id: raw.dailyPhrase.id, claimed: Boolean(raw.dailyPhrase.claimed) }
+            : { date: '', id: '', claimed: false },
+        phraseBook: Array.isArray(raw.phraseBook)
+          ? Array.from(new Set(raw.phraseBook.filter((id): id is string => typeof id === 'string' && !!getEnglishPhrase(id))))
+          : [],
         englishReview: Array.isArray(raw.englishReview)
           ? raw.englishReview.filter((id): id is string => typeof id === 'string' && !!getEnglishPhrase(id))
           : [],
@@ -1071,6 +1138,8 @@ export class PetManager {
       foundDogGifts: [...this.state.foundDogGifts],
       dogGiftCounts: { ...this.state.dogGiftCounts },
       englishReview: [...(this.state.englishReview ?? [])],
+      dailyPhrase: { ...this.state.dailyPhrase },
+      phraseBook: [...(this.state.phraseBook ?? [])],
       diary: this.getDiary()
     };
   }
