@@ -4,6 +4,8 @@ import {
   isRecognitionAvailable,
   listenEnglish,
   scoreShadowing,
+  beginMicSession,
+  endMicSession,
   speakEnglish,
   stopSpeaking,
   type OnDeviceStatus,
@@ -184,16 +186,20 @@ export function bindShadowing(
   };
 
   const releaseStream = () => {
-    recordStream?.getTracks().forEach((t) => t.stop());
+    if (!recordStream) return;
+    recordStream.getTracks().forEach((t) => t.stop());
     recordStream = null;
+    endMicSession();
   };
 
   const startRecording = async () => {
     if (!recordBtn) return;
     stopSpeaking();
+    beginMicSession();
     try {
       recordStream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
+      endMicSession();
       showMessage(`<div class="eng-shadow-hint">${ERROR_TEXT['not-allowed']}</div>`);
       return;
     }

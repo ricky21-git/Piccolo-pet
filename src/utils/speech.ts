@@ -38,11 +38,49 @@ if (isSpeechAvailable()) {
   });
 }
 
+// ==================== Safari 麥克風後的音訊恢復 ====================
+
+/** 用麥克風後通知遊戲音效恢復（SoundManager 監聽這個事件） */
+export const AUDIO_RECOVER_EVENT = 'pet-audio-recover';
+
+type AudioSessionType = 'auto' | 'playback' | 'transient' | 'transient-solo' | 'ambient' | 'play-and-record';
+
+/** Safari 16.4+ 的 navigator.audioSession：控制音訊要走「錄音＋播放」還是一般播放 */
+function setAudioSessionType(type: AudioSessionType): void {
+  const session = (navigator as Navigator & { audioSession?: { type: AudioSessionType } }).audioSession;
+  if (!session) return;
+  try {
+    session.type = type;
+  } catch {
+    /* 舊版瀏覽器不支援 */
+  }
+}
+
+/** 開始收音前：讓 Safari 進入錄音＋播放模式 */
+export function beginMicSession(): void {
+  setAudioSessionType('play-and-record');
+}
+
+/**
+ * 收音結束後：Safari 用過麥克風會停在「錄音＋播放」模式（iPhone 聲音改走聽筒、幾乎聽不到），
+ * Web Audio 也可能變成 interrupted。切回一般播放模式、解除語音合成暫停，並通知遊戲音效恢復。
+ */
+export function endMicSession(): void {
+  setAudioSessionType('playback');
+  if (isSpeechAvailable()) {
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.resume();
+  }
+  window.dispatchEvent(new Event(AUDIO_RECOVER_EVENT));
+}
+
 /** 唸出英文句子；slow = 🐢 慢速 */
 export function speakEnglish(text: string, slow = false): void {
   if (!isSpeechAvailable() || !text) return;
   const synth = window.speechSynthesis;
   synth.cancel();
+  // Safari 收音後語音合成可能卡在暫停狀態
+  if (synth.paused) synth.resume();
   const utter = new SpeechSynthesisUtterance(text);
   const voice = pickVoice();
   if (voice) utter.voice = voice;
@@ -145,6 +183,7 @@ export function listenEnglish(handlers: ListenHandlers, local = false): () => vo
     return () => {};
   }
   stopSpeaking();
+  beginMicSession();
   const rec = new Ctor();
   rec.lang = 'en-US';
   rec.interimResults = false;
@@ -165,12 +204,14 @@ export function listenEnglish(handlers: ListenHandlers, local = false): () => vo
     handlers.onError(e.error);
   };
   rec.onend = () => {
+    endMicSession();
     if (!gotResult && !errored) handlers.onError('no-speech');
     handlers.onEnd();
   };
   try {
     rec.start();
   } catch {
+    endMicSession();
     handlers.onError('busy');
     handlers.onEnd();
   }
