@@ -28,6 +28,10 @@ export function createGameConfig(parent: HTMLElement): Phaser.Types.Core.GameCon
     width: GAME_WIDTH,
     height: GAME_HEIGHT,
     backgroundColor: '#1b1d2e',
+    // 遊戲音效全部由 SoundManager 自己產生，不用 Phaser 的音效系統。
+    // 關掉它很重要：Phaser 每一幀都會把 Safari 的 'interrupted' AudioContext 強制 resume，
+    // iPhone 唸英文（語音合成）時就會被擠掉，唸 1~2 秒就沒聲音。
+    audio: { noAudio: true },
     pixelArt: true,
     roundPixels: true,
     antialias: false,
