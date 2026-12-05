@@ -37,6 +37,8 @@ export class EnglishQuizOverlay {
   private speakText = '';
   /** 停止目前題目的跟讀收音 */
   private stopShadow: (() => void) | null = null;
+  private score = 0;
+  private progressText = '';
   /** 排隊中的自動發音（玩家先按 🔊 就取消，避免同一句唸兩次） */
   private autoSpeakTimer = 0;
 
@@ -54,6 +56,12 @@ export class EnglishQuizOverlay {
     this.game.events.on('minigame-state', (inMiniGame: boolean) => {
       if (!inMiniGame) this.hide();
     });
+    // 全畫面時遊戲上方的分數列被蓋住，改在題目上方顯示
+    this.game.events.on('minigame-hud-update', (hud: { score?: number; extra?: string }) => {
+      if (typeof hud.score === 'number') this.score = hud.score;
+      if (hud.extra) this.progressText = hud.extra;
+      this.updateTopbar();
+    });
 
     this.root.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-eng]');
@@ -64,6 +72,9 @@ export class EnglishQuizOverlay {
       } else if (action === 'exit') {
         this.soundManager.playClick();
         this.game.events.emit('minigame-exit');
+      } else if (action === 'quit') {
+        this.soundManager.playClick();
+        if (window.confirm('要結束這一局回房間嗎？（這局分數不會保留）')) this.game.events.emit('minigame-exit');
       } else if (action === 'speak' || action === 'slow') {
         this.cancelAutoSpeak();
         speakEnglish(el.dataset.text || this.speakText, action === 'slow');
@@ -198,6 +209,7 @@ export class EnglishQuizOverlay {
       )
       .join('');
     this.root.innerHTML = `
+      ${this.topbarHtml()}
       <div class="eng-card">
         <div class="eng-meta"><span>${escapeHtml(p.topicLabel)}</span><span>${p.index + 1} / ${p.total}</span></div>
         <div class="eng-mode">${MODE_TITLES[p.mode]}</div>
@@ -213,6 +225,22 @@ export class EnglishQuizOverlay {
         if (this.current === p) speakEnglish(this.speakText);
       });
     }
+  }
+
+  private topbarHtml(): string {
+    return `
+      <div class="eng-topbar">
+        <span class="eng-topbar-score">⭐ ${this.score}</span>
+        <span class="eng-topbar-progress">${escapeHtml(this.progressText)}</span>
+        <button type="button" class="eng-topbar-exit" data-eng="quit" aria-label="結束這一局">✕ 離開</button>
+      </div>`;
+  }
+
+  private updateTopbar(): void {
+    const score = this.root.querySelector('.eng-topbar-score');
+    const progress = this.root.querySelector('.eng-topbar-progress');
+    if (score) score.textContent = `⭐ ${this.score}`;
+    if (progress) progress.textContent = this.progressText;
   }
 
   private speakButtons(big = false): string {
