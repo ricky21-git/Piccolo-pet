@@ -3,7 +3,7 @@ import type { PetManager } from '../core/PetManager';
 import type { SoundManager } from '../managers/SoundManager';
 import { BOOK_TOPIC_MIN } from '../scenes/EnglishScene';
 import type { EnglishFeedbackPayload, EnglishQuestionPayload, EnglishStartPayload, EnglishUiPayload } from '../scenes/EnglishScene';
-import { isSpeakingNow, speakEnglish, stopSpeaking } from '../utils/speech';
+import { speakEnglish, stopSpeaking } from '../utils/speech';
 import { bindShadowing, SHADOW_PASS_SCORE } from './shadowing';
 
 function escapeHtml(text: string): string {
@@ -37,6 +37,8 @@ export class EnglishQuizOverlay {
   private speakText = '';
   /** 停止目前題目的跟讀收音 */
   private stopShadow: (() => void) | null = null;
+  /** 排隊中的自動發音（玩家先按 🔊 就取消，避免同一句唸兩次） */
+  private autoSpeakTimer = 0;
 
   constructor(
     private readonly petManager: PetManager,
@@ -63,6 +65,7 @@ export class EnglishQuizOverlay {
         this.soundManager.playClick();
         this.game.events.emit('minigame-exit');
       } else if (action === 'speak' || action === 'slow') {
+        this.cancelAutoSpeak();
         speakEnglish(el.dataset.text || this.speakText, action === 'slow');
       } else if (action === 'option') {
         if (this.root.classList.contains('is-answered')) return;
@@ -88,7 +91,22 @@ export class EnglishQuizOverlay {
     this.stopShadow = null;
   }
 
+  /** 安排自動發音：等音效播完再唸；新的安排會取代舊的 */
+  private scheduleAutoSpeak(run: () => void): void {
+    this.cancelAutoSpeak();
+    this.autoSpeakTimer = window.setTimeout(() => {
+      this.autoSpeakTimer = 0;
+      run();
+    }, SPEAK_AFTER_SFX_MS);
+  }
+
+  private cancelAutoSpeak(): void {
+    if (this.autoSpeakTimer) window.clearTimeout(this.autoSpeakTimer);
+    this.autoSpeakTimer = 0;
+  }
+
   private hide(): void {
+    this.cancelAutoSpeak();
     this.clearShadow();
     stopSpeaking();
     this.current = null;
@@ -159,7 +177,6 @@ export class EnglishQuizOverlay {
 
   private renderQuestion(p: EnglishQuestionPayload): void {
     this.clearShadow();
-    stopSpeaking(); // 換題：停掉上一句，新題目才會自動唸
     this.current = p;
     this.speakText = p.speakText ?? '';
     this.root.classList.remove('is-answered');
@@ -192,10 +209,9 @@ export class EnglishQuizOverlay {
     this.show();
     // 稍等翻題的點擊音效結束再唸（iOS 上音效和發音同時開始，發音會被切斷）
     if (this.speakText && !this.muted) {
-      window.setTimeout(() => {
-        // 玩家已經自己按 🔊 在聽了，就不要再從頭重唸一次
-        if (this.current === p && !isSpeakingNow()) speakEnglish(this.speakText);
-      }, SPEAK_AFTER_SFX_MS);
+      this.scheduleAutoSpeak(() => {
+        if (this.current === p) speakEnglish(this.speakText);
+      });
     }
   }
 
@@ -209,7 +225,6 @@ export class EnglishQuizOverlay {
 
   private renderFeedback(p: EnglishFeedbackPayload): void {
     this.root.classList.add('is-answered');
-    stopSpeaking(); // 作答：停掉題目句子，接著唸正確答案
     const buttons = this.root.querySelectorAll<HTMLElement>('.eng-option');
     buttons.forEach((btn, i) => {
       btn.classList.toggle('is-correct', i === p.correctIndex);
@@ -251,11 +266,9 @@ export class EnglishQuizOverlay {
     // 等答對／答錯音效播完再唸正確句子
     if (!this.muted) {
       const question = this.current;
-      window.setTimeout(() => {
-        if (this.current === question && this.root.classList.contains('is-answered') && !isSpeakingNow()) {
-          speakEnglish(p.en);
-        }
-      }, SPEAK_AFTER_SFX_MS);
+      this.scheduleAutoSpeak(() => {
+        if (this.current === question && this.root.classList.contains('is-answered')) speakEnglish(p.en);
+      });
     }
   }
 }

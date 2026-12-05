@@ -5,7 +5,7 @@ import { getRoomThemeConfig } from '../data/rooms';
 import type { SoundManager } from '../managers/SoundManager';
 import type { AlbumPhoto, DiaryEntry } from '../types/pet';
 import { ENGLISH_CATEGORIES, ENGLISH_PHRASES, getEnglishPhrase, type EnglishPhrase } from '../data/englishPhrases';
-import { isSpeakingNow, speakEnglish, stopSpeaking } from '../utils/speech';
+import { speakEnglish, stopSpeaking } from '../utils/speech';
 import { bindShadowing } from './shadowing';
 
 /** 照片縮小後的寬度（遊戲原生解析度 360x440，2 倍保留像素細節） */
@@ -37,6 +37,7 @@ export class DiaryController {
   private tab: DiaryTab = 'diary';
   /** 片語卡片目前顯示的句子 */
   private cardPhrase: EnglishPhrase | null = null;
+  private cardSpeakTimer = 0;
   private stopCardShadow: (() => void) | null = null;
 
   private readonly modal = document.getElementById('diary-modal')!;
@@ -109,9 +110,11 @@ export class DiaryController {
       closeCard();
     });
     document.getElementById('phrase-card-play')!.addEventListener('click', () => {
+      window.clearTimeout(this.cardSpeakTimer);
       if (this.cardPhrase) speakEnglish(this.cardPhrase.en);
     });
     document.getElementById('phrase-card-slow')!.addEventListener('click', () => {
+      window.clearTimeout(this.cardSpeakTimer);
       if (this.cardPhrase) speakEnglish(this.cardPhrase.en, true);
     });
     document.getElementById('phrase-card-book')!.addEventListener('click', () => {
@@ -227,8 +230,10 @@ export class DiaryController {
     this.stopCardShadow = bindShadowing(document.getElementById('phrase-card-shadow')!, phrase.en);
     this.card.classList.remove('hidden');
     if (!this.petManager.getState().isMuted) {
-      window.setTimeout(() => {
-        if (this.cardPhrase === phrase && !this.card.classList.contains('hidden') && !isSpeakingNow()) speakEnglish(phrase.en);
+      // 玩家先按 🔊 就取消這次自動發音，避免同一句唸兩次
+      window.clearTimeout(this.cardSpeakTimer);
+      this.cardSpeakTimer = window.setTimeout(() => {
+        if (this.cardPhrase === phrase && !this.card.classList.contains('hidden')) speakEnglish(phrase.en);
       }, 300);
     }
   }

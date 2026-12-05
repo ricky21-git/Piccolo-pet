@@ -151,25 +151,10 @@ function primeAudio(loop = false): Promise<boolean> {
 
 let releaseTimer = 0;
 
-/**
- * 發音期間讓遊戲音效讓位（SoundManager 監聽，detail = true 暫停、false 恢復）。
- * iPhone Safari：遊戲音效（Web Audio）正在播放時，語音合成根本不會開始或被擠掉。
- */
-export const SPEECH_HOLD_EVENT = 'pet-speech-hold';
-let speechHold = false;
-
-function setSpeechHold(hold: boolean): void {
-  if (speechHold === hold) return;
-  speechHold = hold;
-  logSpeech(hold ? '🤫 遊戲音效讓位' : '🔔 遊戲音效恢復');
-  window.dispatchEvent(new CustomEvent(SPEECH_HOLD_EVENT, { detail: hold }));
-}
-
-/** 發音結束：停止循環的靜音檔、恢復遊戲音效 */
+/** 發音結束：停止循環的靜音檔 */
 function releaseAudio(): void {
   window.clearTimeout(releaseTimer);
   releaseTimer = 0;
-  setSpeechHold(false);
   if (primer && !primer.paused) {
     primer.loop = false;
     primer.pause();
@@ -278,7 +263,6 @@ function doSpeak(text: string, slow: boolean, voice: SpeechSynthesisVoice | null
     logSpeech('■ end');
     if (currentUtterance === utter) {
       currentUtterance = null;
-      speakingUntil = 0;
       if (isIOS) releaseAudio();
     }
   };
@@ -300,21 +284,9 @@ function doSpeak(text: string, slow: boolean, voice: SpeechSynthesisVoice | null
 /** 每次發音／停止都會遞增，等待喚醒期間被停止或換句時就不再唸舊句子 */
 let speakSeq = 0;
 
-/**
- * 預計唸完的時間（自動發音判斷「是不是已經在唸」用）。
- * 不看 speechSynthesis.speaking：iPhone Safari 唸完後常一直卡在 true，會讓自動發音永遠被跳過。
- */
-let speakingUntil = 0;
-
-/** 是否正在唸（依自己記錄的預估時間）：自動發音遇到這種情況就不要從頭重唸 */
-export function isSpeakingNow(): boolean {
-  return Date.now() < speakingUntil;
-}
-
 /** 唸出英文句子；slow = 🐢 慢速 */
 export function speakEnglish(text: string, slow = false): void {
   if (!isSpeechAvailable() || !text) return;
-  speakingUntil = Date.now() + 400 + estimateSpeakMs(text, slow);
   if (SPEECH_LEGACY) {
     speakLegacy(text, slow);
     return;
@@ -328,10 +300,6 @@ export function speakEnglish(text: string, slow = false): void {
   // （實測：循環播放靜音檔時語音合成完全不會開始，所以只播一次）
   const seq = ++speakSeq;
   if (isIOS && !micActive) {
-    setSpeechHold(true);
-    // 等唸完（或預估時間到）才恢復；先設一個保險時間，doSpeak 會依句子長度重設
-    window.clearTimeout(releaseTimer);
-    releaseTimer = window.setTimeout(releaseAudio, 2000 + estimateSpeakMs(text, slow));
     void primeAudio(false).then((ok) => {
       if (ok) logSpeech('🔈 已喚醒播放');
       window.setTimeout(() => {
@@ -374,7 +342,6 @@ function speakLegacy(text: string, slow: boolean): void {
 }
 
 export function stopSpeaking(): void {
-  speakingUntil = 0;
   if (SPEECH_LEGACY) {
     if (isSpeechAvailable()) window.speechSynthesis.cancel();
     return;
