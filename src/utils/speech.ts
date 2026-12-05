@@ -14,6 +14,14 @@ const PREFERRED_VOICE_HINTS = [
 ];
 
 let cachedVoice: SpeechSynthesisVoice | null | undefined;
+/** 目前這句的 utterance：保留參照，避免被垃圾回收而唸到一半消失（Safari / Chrome 都有這個問題） */
+let currentUtterance: SpeechSynthesisUtterance | null = null;
+
+/** iPhone / iPad（iPadOS 13+ 會偽裝成 Mac，用觸控點判斷） */
+export const isIOS =
+  typeof navigator !== 'undefined' &&
+  (/iP(hone|ad|od)/.test(navigator.userAgent) ||
+    (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1));
 
 export function isSpeechAvailable(): boolean {
   return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
@@ -36,6 +44,17 @@ if (isSpeechAvailable()) {
   window.speechSynthesis.addEventListener?.('voiceschanged', () => {
     cachedVoice = undefined;
   });
+  // iOS 規定第一次發音必須在使用者手勢當下：第一次點擊時先唸一個無聲的空白「解鎖」，之後延遲播放的句子才會有聲音
+  const unlock = () => {
+    try {
+      const u = new SpeechSynthesisUtterance(' ');
+      u.volume = 0;
+      window.speechSynthesis.speak(u);
+    } catch {
+      /* 忽略 */
+    }
+  };
+  window.addEventListener('pointerdown', unlock, { once: true, capture: true });
 }
 
 // ==================== Safari 麥克風後的音訊恢復 ====================
@@ -68,30 +87,64 @@ export function beginMicSession(): void {
 export function endMicSession(): void {
   setAudioSessionType('playback');
   if (isSpeechAvailable()) {
-    window.speechSynthesis.cancel();
+    stopSpeaking();
     window.speechSynthesis.resume();
   }
   window.dispatchEvent(new Event(AUDIO_RECOVER_EVENT));
+}
+
+/** 發音事件紀錄（?speechdebug 診斷頁顯示用） */
+export const speechLog: string[] = [];
+function logSpeech(line: string): void {
+  speechLog.push(`${new Date().toLocaleTimeString()} ${line}`);
+  if (speechLog.length > 30) speechLog.shift();
+  window.dispatchEvent(new Event('pet-speech-log'));
+}
+
+/** 實際要用的語音：iOS 不指定語音（指定未下載的語音會完全沒聲音），交給系統依 lang 選 */
+export function getSpeakVoice(): SpeechSynthesisVoice | null {
+  return isIOS ? null : pickVoice();
+}
+
+function doSpeak(text: string, slow: boolean, voice: SpeechSynthesisVoice | null): void {
+  const synth = window.speechSynthesis;
+  const utter = new SpeechSynthesisUtterance(text);
+  if (voice) utter.voice = voice;
+  utter.lang = voice?.lang ?? 'en-US';
+  utter.rate = slow ? 0.65 : 0.95;
+  utter.pitch = 1;
+  utter.volume = 1;
+  utter.onstart = () => logSpeech(`▶ start「${text.slice(0, 24)}」`);
+  utter.onend = () => {
+    logSpeech('■ end');
+    if (currentUtterance === utter) currentUtterance = null;
+  };
+  utter.onerror = (e) => logSpeech(`✖ error: ${(e as SpeechSynthesisErrorEvent).error}`);
+  currentUtterance = utter;
+  synth.speak(utter);
+  logSpeech(`speak() voice=${voice?.name ?? '(系統預設)'} paused=${synth.paused}`);
 }
 
 /** 唸出英文句子；slow = 🐢 慢速 */
 export function speakEnglish(text: string, slow = false): void {
   if (!isSpeechAvailable() || !text) return;
   const synth = window.speechSynthesis;
-  synth.cancel();
   // Safari 收音後語音合成可能卡在暫停狀態
   if (synth.paused) synth.resume();
-  const utter = new SpeechSynthesisUtterance(text);
-  const voice = pickVoice();
-  if (voice) utter.voice = voice;
-  utter.lang = voice?.lang ?? 'en-US';
-  utter.rate = slow ? 0.65 : 0.95;
-  utter.pitch = 1;
-  synth.speak(utter);
+  const voice = getSpeakVoice();
+  // Safari 的 bug：cancel() 之後馬上 speak() 常會被吞掉，所以只有正在唸時才取消，並稍等一下再唸
+  if (synth.speaking || synth.pending) {
+    synth.cancel();
+    window.setTimeout(() => doSpeak(text, slow, voice), 80);
+    return;
+  }
+  doSpeak(text, slow, voice);
 }
 
 export function stopSpeaking(): void {
-  if (isSpeechAvailable()) window.speechSynthesis.cancel();
+  if (!isSpeechAvailable()) return;
+  const synth = window.speechSynthesis;
+  if (synth.speaking || synth.pending) synth.cancel();
 }
 
 // ==================== 🎤 跟讀：語音辨識與比對 ====================

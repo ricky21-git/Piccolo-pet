@@ -1,0 +1,105 @@
+import { getSpeakVoice, isIOS, isSpeechAvailable, speechLog } from '../utils/speech';
+
+/**
+ * 🔧 發音診斷面板：網址加上 ?speechdebug 時顯示（正式版也可用，方便在手機上回報問題）
+ * 顯示瀏覽器、語音清單、語音合成狀態與事件紀錄，並提供三種測試發音按鈕。
+ */
+export function maybeShowSpeechDebug(): void {
+  if (!new URLSearchParams(window.location.search).has('speechdebug')) return;
+
+  const panel = document.createElement('div');
+  panel.style.cssText = [
+    'position:fixed',
+    'left:8px',
+    'right:8px',
+    'bottom:8px',
+    'z-index:99999',
+    'max-height:60vh',
+    'overflow:auto',
+    'padding:10px',
+    'background:rgba(15,15,25,0.94)',
+    'color:#e5e7eb',
+    'font:12px/1.45 ui-monospace,Menlo,monospace',
+    'border:2px solid #facc15',
+    'border-radius:8px'
+  ].join(';');
+  document.body.appendChild(panel);
+
+  const synth = isSpeechAvailable() ? window.speechSynthesis : null;
+
+  const test = (label: string, text: string, lang: string, voice: SpeechSynthesisVoice | null) => {
+    if (!synth) return;
+    if (synth.paused) synth.resume();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = lang;
+    if (voice) u.voice = voice;
+    u.onstart = () => log(`${label} ▶ start`);
+    u.onend = () => log(`${label} ■ end`);
+    u.onerror = (e) => log(`${label} ✖ ${(e as SpeechSynthesisErrorEvent).error}`);
+    (window as unknown as { __debugUtter?: SpeechSynthesisUtterance }).__debugUtter = u;
+    synth.speak(u);
+    log(`${label} speak() voice=${voice?.name ?? '(系統預設)'}`);
+  };
+
+  const extraLog: string[] = [];
+  const log = (line: string) => {
+    extraLog.push(`${new Date().toLocaleTimeString()} ${line}`);
+    if (extraLog.length > 20) extraLog.shift();
+    render();
+  };
+
+  const info = (): string => {
+    const voices = synth?.getVoices() ?? [];
+    const en = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
+    const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+    const picked = getSpeakVoice();
+    return [
+      `UA: ${navigator.userAgent}`,
+      `iOS: ${isIOS}  speechSynthesis: ${!!synth}`,
+      `voices: ${voices.length}（英文 ${en.length}）`,
+      `英文語音: ${en.slice(0, 8).map((v) => `${v.name}[${v.lang}]${v.localService ? '' : '(雲端)'}`).join(', ') || '—'}`,
+      `遊戲使用: ${picked ? picked.name : '(系統預設 en-US)'}`,
+      `synth: speaking=${synth?.speaking} pending=${synth?.pending} paused=${synth?.paused}`,
+      `audioSession.type: ${session ? session.type : '(不支援)'}`
+    ].join('\n');
+  };
+
+  const render = () => {
+    panel.innerHTML = `
+      <div style="font-weight:700;color:#facc15;margin-bottom:6px">🔧 發音診斷（截圖或按「複製」回報）</div>
+      <pre style="white-space:pre-wrap;margin:0 0 8px">${escapeHtml(info())}</pre>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">
+        <button data-t="a">A 英文・系統預設</button>
+        <button data-t="b">B 英文・遊戲語音</button>
+        <button data-t="c">C 中文</button>
+        <button data-t="copy">📋 複製</button>
+        <button data-t="close">✕</button>
+      </div>
+      <pre style="white-space:pre-wrap;margin:0;color:#a7f3d0">${escapeHtml([...speechLog, ...extraLog].join('\n') || '（還沒有發音紀錄）')}</pre>`;
+    panel.querySelectorAll('button').forEach((b) => {
+      b.style.cssText = 'padding:6px 9px;font:inherit;background:#374151;color:#fff;border:1px solid #9ca3af;border-radius:5px';
+    });
+  };
+
+  panel.addEventListener('click', (e) => {
+    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-t]')?.dataset.t;
+    if (t === 'a') test('A', 'Hello! This is test A.', 'en-US', null);
+    else if (t === 'b') test('B', 'Hello! This is test B.', 'en-US', getSpeakVoice());
+    else if (t === 'c') test('C', '你好，這是中文測試。', 'zh-TW', null);
+    else if (t === 'copy') {
+      const text = `${info()}\n---\n${[...speechLog, ...extraLog].join('\n')}`;
+      void navigator.clipboard?.writeText(text).then(
+        () => log('📋 已複製'),
+        () => log('📋 複製失敗，請截圖')
+      );
+    } else if (t === 'close') panel.remove();
+  });
+
+  window.addEventListener('pet-speech-log', render);
+  synth?.addEventListener?.('voiceschanged', render);
+  render();
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}

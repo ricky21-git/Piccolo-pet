@@ -5,6 +5,7 @@ import { PetManager } from './core/PetManager';
 import { createGameConfig } from './game/config';
 import { SoundManager } from './managers/SoundManager';
 import { UIController } from './ui/UIController';
+import { maybeShowSpeechDebug } from './ui/speechDebug';
 import { setDogGiftDevForce } from './data/dogGifts';
 import { setWeatherDevOverride } from './data/weather';
 import { setNewYearDevOverride } from './data/newYear';
@@ -105,6 +106,7 @@ async function bootstrap(): Promise<void> {
   // 2. 初始化 8-bit Web Audio 音效系統並綁定 iOS 首次觸控自動解鎖
   const soundManager = new SoundManager(petManager.getState().isMuted);
   soundManager.bindAutoUnlock();
+  maybeShowSpeechDebug();
 
   // 3. 建立 Phaser 遊戲實例（pixelArt: true, roundPixels: true）
   const game = new Phaser.Game(createGameConfig(container));
