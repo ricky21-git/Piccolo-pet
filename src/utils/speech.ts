@@ -39,6 +39,13 @@ function pickVoice(): SpeechSynthesisVoice | null {
   return cachedVoice;
 }
 
+/**
+ * 🧪 ?speechlegacy：改用加入跟讀之前的原始發音寫法（cancel→speak、指定 Samantha 等語音、
+ * 不解鎖、不播靜音檔、不碰音訊模式），用來比對 iPhone Safari 的發音問題是不是後來的修改造成的。
+ */
+export const SPEECH_LEGACY =
+  typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('speechlegacy');
+
 if (isSpeechAvailable()) {
   // Chrome 的語音清單是非同步載入
   window.speechSynthesis.addEventListener?.('voiceschanged', () => {
@@ -54,7 +61,7 @@ if (isSpeechAvailable()) {
       /* 忽略 */
     }
   };
-  window.addEventListener('pointerdown', unlock, { once: true, capture: true });
+  if (!SPEECH_LEGACY) window.addEventListener('pointerdown', unlock, { once: true, capture: true });
 }
 
 // ==================== Safari 麥克風後的音訊恢復 ====================
@@ -160,7 +167,7 @@ function estimateSpeakMs(text: string, slow: boolean): number {
   return Math.max(2500, (words * 420) / (slow ? 0.65 : 0.95)) + 1500;
 }
 
-if (isIOS) {
+if (isIOS && !SPEECH_LEGACY) {
   // 第一次點擊當下播放一次靜音檔「解鎖」，之後自動發音時才能播放
   // 用過麥克風後，每次點擊當下都再喚醒一次
   // 按「跟讀／錄音」那一下不播：影音播放會干擾 Safari 收音
@@ -209,6 +216,7 @@ function fixStuckSession(): void {
 
 /** 麥克風結束後：切回一般播放、解除語音合成暫停，並通知遊戲音效恢復 */
 function restoreOutputSession(): void {
+  if (SPEECH_LEGACY) return;
   if (micActive) return;
   fixStuckSession();
   if (isSpeechAvailable() && window.speechSynthesis.paused) window.speechSynthesis.resume();
@@ -238,6 +246,7 @@ export function logSpeech(line: string): void {
 
 /** 實際要用的語音：iOS 不指定語音（指定未下載的語音會完全沒聲音），交給系統依 lang 選 */
 export function getSpeakVoice(): SpeechSynthesisVoice | null {
+  if (SPEECH_LEGACY) return pickVoice();
   return isIOS ? null : pickVoice();
 }
 
@@ -278,6 +287,10 @@ let speakSeq = 0;
 /** 唸出英文句子；slow = 🐢 慢速 */
 export function speakEnglish(text: string, slow = false): void {
   if (!isSpeechAvailable() || !text) return;
+  if (SPEECH_LEGACY) {
+    speakLegacy(text, slow);
+    return;
+  }
   const synth = window.speechSynthesis;
   // 發音前只處理「卡在錄音模式」與「語音合成暫停」，不碰遊戲音效（避免把發音打斷）
   fixStuckSession();
@@ -310,7 +323,29 @@ function speakNow(synth: SpeechSynthesis, text: string, slow: boolean, voice: Sp
   doSpeak(text, slow, voice);
 }
 
+/** 加入跟讀之前的原始寫法（只多了紀錄） */
+function speakLegacy(text: string, slow: boolean): void {
+  const synth = window.speechSynthesis;
+  synth.cancel();
+  const utter = new SpeechSynthesisUtterance(text);
+  const voice = pickVoice();
+  if (voice) utter.voice = voice;
+  utter.lang = voice?.lang ?? 'en-US';
+  utter.rate = slow ? 0.65 : 0.95;
+  utter.pitch = 1;
+  utter.onstart = () => logSpeech(`▶ start「${text.slice(0, 24)}」`);
+  utter.onend = () => logSpeech('■ end');
+  utter.onerror = (e) => logSpeech(`✖ error: ${(e as SpeechSynthesisErrorEvent).error}`);
+  currentUtterance = utter;
+  synth.speak(utter);
+  logSpeech(`🧪 legacy speak() voice=${voice ? `${voice.name}[${voice.lang}]` : '(系統預設)'}`);
+}
+
 export function stopSpeaking(): void {
+  if (SPEECH_LEGACY) {
+    if (isSpeechAvailable()) window.speechSynthesis.cancel();
+    return;
+  }
   speakSeq++;
   if (isIOS) releaseAudio();
   if (!isSpeechAvailable()) return;

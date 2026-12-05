@@ -1,4 +1,4 @@
-import { getSpeakVoice, isIOS, isSpeechAvailable, logSpeech, speechLog } from '../utils/speech';
+import { getSpeakVoice, isIOS, isSpeechAvailable, logSpeech, SPEECH_LEGACY, speechLog } from '../utils/speech';
 
 /**
  * 🔧 發音診斷面板：網址加上 ?speechdebug 時顯示（正式版也可用，方便在手機上回報問題）
@@ -121,6 +121,98 @@ export function maybeShowSpeechDebug(): void {
     }, 2000);
   };
 
+  // ---- 7：切成短句，前一段唸完（end）才唸下一段 ----
+  let chunkToken = 0;
+  const chunkTest = () => {
+    if (!synth) return;
+    stopKeepers();
+    if (synth.speaking || synth.pending) synth.cancel();
+    const parts: string[] = [];
+    LONG_TEXT.split(/(?<=[,.!?])\s+/).forEach((seg) => {
+      const words = seg.split(/\s+/);
+      for (let i = 0; i < words.length; i += 4) parts.push(words.slice(i, i + 4).join(' '));
+    });
+    const token = ++chunkToken;
+    const keep: SpeechSynthesisUtterance[] = [];
+    const next = (i: number) => {
+      if (token !== chunkToken || i >= parts.length) {
+        if (i >= parts.length) log('L7 ✅ 全部段落唸完');
+        return;
+      }
+      const u = new SpeechSynthesisUtterance(parts[i]);
+      u.lang = 'en-US';
+      keep.push(u);
+      u.onstart = () => log(`L7 ▶ ${i + 1}/${parts.length}「${parts[i]}」`);
+      u.onend = () => next(i + 1);
+      u.onerror = (e) => log(`L7 ✖ ${i + 1} ${(e as SpeechSynthesisErrorEvent).error}`);
+      synth.speak(u);
+    };
+    (window as unknown as { __chunkKeep?: unknown }).__chunkKeep = keep;
+    next(0);
+  };
+
+  // ---- 8：發音期間讓 Web Audio 持續輸出幾乎無聲的音 ----
+  let keepCtx: AudioContext | null = null;
+  let keepOsc: OscillatorNode | null = null;
+  let pulseTimer = 0;
+  const stopKeepers = () => {
+    chunkToken++;
+    try {
+      keepOsc?.stop();
+    } catch {
+      /* 已停止 */
+    }
+    keepOsc = null;
+    window.clearInterval(pulseTimer);
+    pulseTimer = 0;
+  };
+  const webAudioKeepTest = () => {
+    stopKeepers();
+    if (synth && (synth.speaking || synth.pending)) synth.cancel();
+    try {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      keepCtx ??= new Ctx();
+      void keepCtx.resume(); // 在點擊當下 resume
+      const osc = keepCtx.createOscillator();
+      const gain = keepCtx.createGain();
+      gain.gain.value = 0.001;
+      osc.frequency.value = 440;
+      osc.connect(gain).connect(keepCtx.destination);
+      osc.start();
+      keepOsc = osc;
+      log(`L8 Web Audio 持續中 ctx=${keepCtx.state}`);
+      window.setTimeout(() => log(`L8 ctx=${keepCtx?.state}`), 500);
+    } catch (err) {
+      log(`L8 Web Audio 失敗 ${(err as Error).name}`);
+    }
+    window.setTimeout(() => speakLong('L8', false), 300);
+    window.setTimeout(stopKeepers, 15000);
+  };
+
+  // ---- 9：發音期間每秒重播一次 0.5 秒靜音檔 ----
+  const pulseTest = () => {
+    stopKeepers();
+    if (synth && (synth.speaking || synth.pending)) synth.cancel();
+    const audio = new Audio(silentWavUrl());
+    let count = 0;
+    const play = () => {
+      audio.currentTime = 0;
+      audio.play().then(
+        () => {
+          count++;
+        },
+        (err) => log(`L9 靜音檔失敗 ${(err as Error).name}`)
+      );
+    };
+    play();
+    speakLong('L9', false);
+    pulseTimer = window.setInterval(() => {
+      play();
+      if (count % 3 === 0) log(`L9 已補播 ${count} 次`);
+    }, 1000);
+    window.setTimeout(stopKeepers, 15000);
+  };
+
   const speakLong = (label: string, beep: boolean) => {
     test(label, LONG_TEXT, 'en-US', null);
     if (beep) beepLater(label);
@@ -165,7 +257,7 @@ export function maybeShowSpeechDebug(): void {
     const picked = getSpeakVoice();
     return [
       `UA: ${navigator.userAgent}`,
-      `iOS: ${isIOS}  speechSynthesis: ${!!synth}`,
+      `iOS: ${isIOS}  speechSynthesis: ${!!synth}  原始寫法(legacy): ${SPEECH_LEGACY}`,
       `voices: ${voices.length}（英文 ${en.length}）`,
       `英文語音: ${en.slice(0, 8).map((v) => `${v.name}[${v.lang}]${v.localService ? '' : '(雲端)'}`).join(', ') || '—'}`,
       `遊戲使用: ${picked ? picked.name : '(系統預設 en-US)'}`,
@@ -197,6 +289,10 @@ export function maybeShowSpeechDebug(): void {
         <button data-t="l4">4 循環靜音檔＋唸</button>
         <button data-t="l5">5 直接唸＋2秒後嗶</button>
         <button data-t="l6">6 靜音檔後唸＋2秒後嗶</button>
+        <button data-t="l7">7 切短句接著唸</button>
+        <button data-t="l8">8 唸＋Web Audio 持續無聲音</button>
+        <button data-t="l9">9 唸＋每秒補播靜音檔</button>
+        <button data-t="l10">10 長句・指定 Samantha</button>
         <button data-t="stop">⏹ 停</button>
         <button data-t="copy">📋 複製</button>
         <button data-t="min">➖ 縮小去玩</button>
@@ -215,7 +311,18 @@ export function maybeShowSpeechDebug(): void {
     else if (t === 'c') test('C', '你好，這是中文測試。', 'zh-TW', null);
     else if (t === 'd' || t === 'e') primeThenSpeak(t.toUpperCase(), t === 'e');
     else if (t && /^l[1-6]$/.test(t)) longTest(Number(t.slice(1)));
+    else if (t === 'l7') chunkTest();
+    else if (t === 'l8') webAudioKeepTest();
+    else if (t === 'l9') pulseTest();
+    else if (t === 'l10') {
+      stopKeepers();
+      if (synth && (synth.speaking || synth.pending)) synth.cancel();
+      const voices = synth?.getVoices() ?? [];
+      const sam = voices.find((v) => v.name.includes('Samantha') && v.lang.toLowerCase().replace('_', '-') === 'en-us') ?? null;
+      test('L10', LONG_TEXT, sam?.lang ?? 'en-US', sam);
+    }
     else if (t === 'stop') {
+      stopKeepers();
       synth?.cancel();
       loopAudio?.pause();
       log('⏹ 停止');
