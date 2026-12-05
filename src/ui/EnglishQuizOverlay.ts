@@ -3,7 +3,7 @@ import type { PetManager } from '../core/PetManager';
 import type { SoundManager } from '../managers/SoundManager';
 import { BOOK_TOPIC_MIN } from '../scenes/EnglishScene';
 import type { EnglishFeedbackPayload, EnglishQuestionPayload, EnglishStartPayload, EnglishUiPayload } from '../scenes/EnglishScene';
-import { speakEnglish, stopSpeaking } from '../utils/speech';
+import { isSpeakingNow, speakEnglish, stopSpeaking } from '../utils/speech';
 import { bindShadowing, SHADOW_PASS_SCORE } from './shadowing';
 
 function escapeHtml(text: string): string {
@@ -159,6 +159,7 @@ export class EnglishQuizOverlay {
 
   private renderQuestion(p: EnglishQuestionPayload): void {
     this.clearShadow();
+    stopSpeaking(); // 換題：停掉上一句，新題目才會自動唸
     this.current = p;
     this.speakText = p.speakText ?? '';
     this.root.classList.remove('is-answered');
@@ -192,7 +193,8 @@ export class EnglishQuizOverlay {
     // 稍等翻題的點擊音效結束再唸（iOS 上音效和發音同時開始，發音會被切斷）
     if (this.speakText && !this.muted) {
       window.setTimeout(() => {
-        if (this.current === p) speakEnglish(this.speakText);
+        // 玩家已經自己按 🔊 在聽了，就不要再從頭重唸一次
+        if (this.current === p && !isSpeakingNow()) speakEnglish(this.speakText);
       }, SPEAK_AFTER_SFX_MS);
     }
   }
@@ -207,6 +209,7 @@ export class EnglishQuizOverlay {
 
   private renderFeedback(p: EnglishFeedbackPayload): void {
     this.root.classList.add('is-answered');
+    stopSpeaking(); // 作答：停掉題目句子，接著唸正確答案
     const buttons = this.root.querySelectorAll<HTMLElement>('.eng-option');
     buttons.forEach((btn, i) => {
       btn.classList.toggle('is-correct', i === p.correctIndex);
@@ -249,7 +252,9 @@ export class EnglishQuizOverlay {
     if (!this.muted) {
       const question = this.current;
       window.setTimeout(() => {
-        if (this.current === question && this.root.classList.contains('is-answered')) speakEnglish(p.en);
+        if (this.current === question && this.root.classList.contains('is-answered') && !isSpeakingNow()) {
+          speakEnglish(p.en);
+        }
       }, SPEAK_AFTER_SFX_MS);
     }
   }

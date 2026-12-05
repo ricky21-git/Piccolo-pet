@@ -284,9 +284,20 @@ function doSpeak(text: string, slow: boolean, voice: SpeechSynthesisVoice | null
 /** 每次發音／停止都會遞增，等待喚醒期間被停止或換句時就不再唸舊句子 */
 let speakSeq = 0;
 
+/** 最近一次要求發音的時間（自動發音判斷「是不是已經在唸」用） */
+let lastSpeakAt = 0;
+
+/** 是否正在唸（或剛要求發音、還在準備中）：自動發音遇到這種情況就不要從頭重唸 */
+export function isSpeakingNow(): boolean {
+  if (!isSpeechAvailable()) return false;
+  const synth = window.speechSynthesis;
+  return synth.speaking || synth.pending || Date.now() - lastSpeakAt < 1200;
+}
+
 /** 唸出英文句子；slow = 🐢 慢速 */
 export function speakEnglish(text: string, slow = false): void {
   if (!isSpeechAvailable() || !text) return;
+  lastSpeakAt = Date.now();
   if (SPEECH_LEGACY) {
     speakLegacy(text, slow);
     return;
@@ -342,6 +353,7 @@ function speakLegacy(text: string, slow: boolean): void {
 }
 
 export function stopSpeaking(): void {
+  lastSpeakAt = 0;
   if (SPEECH_LEGACY) {
     if (isSpeechAvailable()) window.speechSynthesis.cancel();
     return;
