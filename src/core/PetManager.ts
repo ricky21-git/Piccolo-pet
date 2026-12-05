@@ -26,6 +26,7 @@ import type {
 import { SKILL_IDS, SKILL_NAMES } from '../types/pet';
 import type { DiaryEntry } from '../types/pet';
 import { ENCOUNTER_CONFIGS } from '../data/encounters';
+import { getEnglishPhrase } from '../data/englishPhrases';
 import { BADGE_CONFIGS, getBadgeConfig } from '../data/badges';
 import {
   DOG_GIFTS,
@@ -178,6 +179,7 @@ export class PetManager {
       walks: 0,
       miniGamesPlayed: 0,
       giftsReceived: 0,
+      englishCorrect: 0,
       giftReplies: 0,
       hotspotsFound: [],
       maxCoins: 0,
@@ -202,6 +204,7 @@ export class PetManager {
       walks: num(r.walks),
       miniGamesPlayed: num(r.miniGamesPlayed),
       giftsReceived: num(r.giftsReceived),
+      englishCorrect: num(r.englishCorrect),
       giftReplies: num(r.giftReplies),
       hotspotsFound: Array.isArray(r.hotspotsFound)
         ? r.hotspotsFound.filter((id): id is string => typeof id === 'string')
@@ -267,6 +270,33 @@ export class PetManager {
   /** 日記內容（舊 → 新） */
   getDiary(): DiaryEntry[] {
     return (this.state.diary ?? []).map((e) => ({ ...e }));
+  }
+
+  // ==================== 🗣️ 英文會話練習 ====================
+
+  /** 錯題本（舊 → 新） */
+  getEnglishReview(): string[] {
+    return [...(this.state.englishReview ?? [])];
+  }
+
+  /** 記錄單題作答：答錯放進錯題本（最多 60 題），答對就從錯題本移除並累計答對數 */
+  recordEnglishAnswer(phraseId: string, correct: boolean): void {
+    if (!Array.isArray(this.state.englishReview)) this.state.englishReview = [];
+    const list = this.state.englishReview.filter((id) => id !== phraseId);
+    if (correct) {
+      this.state.stats.englishCorrect += 1;
+    } else {
+      list.push(phraseId);
+      if (list.length > 60) list.splice(0, list.length - 60);
+    }
+    this.state.englishReview = list;
+    void this.save();
+  }
+
+  /** 一局結束後寫進日記（同一天只記第一局，避免洗版） */
+  recordEnglishSession(topic: string, correct: number, total: number): void {
+    this.addDiary('🗣️', `和狗狗一起練英文會話（${topic}），答對 ${correct} / ${total} 題`, `english-${this.getTodayKey()}`);
+    void this.save();
   }
 
   /** 📸 拍照後在日記記一筆（每天只記第一張，避免連拍洗版） */
@@ -364,6 +394,7 @@ export class PetManager {
       weatherWatchDate: '',
       redEnvelopeYear: 0,
       fireworksWatchYear: 0,
+      englishReview: [],
       diary: []
     };
   }
@@ -555,6 +586,9 @@ export class PetManager {
               : '',
         redEnvelopeYear: typeof raw.redEnvelopeYear === 'number' ? raw.redEnvelopeYear : 0,
         fireworksWatchYear: typeof raw.fireworksWatchYear === 'number' ? raw.fireworksWatchYear : 0,
+        englishReview: Array.isArray(raw.englishReview)
+          ? raw.englishReview.filter((id): id is string => typeof id === 'string' && !!getEnglishPhrase(id))
+          : [],
         diary: this.sanitizeDiary(raw.diary)
       };
       if (this.state.diary.length === 0) {
@@ -1036,6 +1070,7 @@ export class PetManager {
       claimedBadges: [...this.state.claimedBadges],
       foundDogGifts: [...this.state.foundDogGifts],
       dogGiftCounts: { ...this.state.dogGiftCounts },
+      englishReview: [...(this.state.englishReview ?? [])],
       diary: this.getDiary()
     };
   }

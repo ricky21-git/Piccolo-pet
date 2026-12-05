@@ -23,6 +23,7 @@ import type {
 } from '../types/pet';
 import { SKILL_IDS } from '../types/pet';
 import { DiaryController } from './DiaryController';
+import { EnglishQuizOverlay } from './EnglishQuizOverlay';
 import type { OutdoorEventPayload } from '../scenes/OutdoorScene';
 import type { RunHudPayload } from '../scenes/RunScene';
 import {
@@ -316,6 +317,7 @@ export class UIController {
     this.bindCodexModal();
     this.bindBadgesModal();
     this.diary = new DiaryController(petManager, soundManager, game, (msg) => this.showToast(msg));
+    new EnglishQuizOverlay(petManager, soundManager, game);
     this.setupInstallBanner();
 
     this.petManager.subscribe((state, mood) => {

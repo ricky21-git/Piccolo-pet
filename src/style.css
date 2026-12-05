@@ -2986,3 +2986,302 @@ body {
     opacity: 0;
   }
 }
+
+/* ==================== 🗣️ 英文會話練習 ==================== */
+
+.eng-quiz {
+  position: absolute;
+  top: 84px;
+  left: 12px;
+  right: 12px;
+  max-width: 400px;
+  max-height: calc(100% - 96px);
+  margin: 0 auto;
+  overflow-y: auto;
+  z-index: 19;
+  -webkit-overflow-scrolling: touch;
+}
+
+.eng-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: #fffdf4;
+  color: #2c1e16;
+  border: 3px solid #3e2723;
+  border-radius: 8px;
+  box-shadow: 0 4px 0 #1f1411;
+}
+
+.eng-title {
+  font-size: 15px;
+  font-weight: 900;
+  text-align: center;
+}
+
+.eng-sub,
+.eng-note {
+  font-size: 11px;
+  color: #8d6e63;
+  text-align: center;
+  line-height: 1.4;
+}
+
+.eng-topic-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.eng-topic {
+  padding: 8px 6px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  color: #3e2723;
+  background: #fdf0d5;
+  border: 2px solid #b59469;
+  border-radius: 6px;
+  box-shadow: 0 2px 0 #b59469;
+  cursor: pointer;
+}
+
+.eng-topic:active,
+.eng-option:active,
+.eng-next:active,
+.eng-speak:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.eng-topic-mix {
+  background: #ffe680;
+  border-color: #3e2723;
+  box-shadow: 0 2px 0 #3e2723;
+  font-size: 14px;
+}
+
+.eng-topic-review {
+  background: #ffd6dc;
+  border-color: #c2185b;
+  box-shadow: 0 2px 0 #c2185b;
+}
+
+.eng-exit {
+  align-self: center;
+  padding: 4px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  color: #6d4c41;
+  background: transparent;
+  border: none;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.eng-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 800;
+  color: #8d6e63;
+}
+
+.eng-mode {
+  font-size: 12px;
+  font-weight: 900;
+  color: #5c6bc0;
+}
+
+.eng-prompt-en {
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #1a237e;
+}
+
+.eng-prompt-zh {
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1.4;
+  color: #3e2723;
+}
+
+.eng-prompt-listen {
+  display: flex;
+  justify-content: center;
+  padding: 6px 0;
+}
+
+.eng-speak-row {
+  display: flex;
+  gap: 6px;
+}
+
+.eng-speak-row.is-big .eng-speak {
+  padding: 10px 16px;
+  font-size: 15px;
+}
+
+.eng-speak {
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  color: #fff;
+  background: #5c6bc0;
+  border: 2px solid #1f1411;
+  border-radius: 6px;
+  box-shadow: 0 2px 0 #1f1411;
+  cursor: pointer;
+}
+
+.eng-speak-mini {
+  flex-shrink: 0;
+  padding: 2px 7px;
+}
+
+.eng-ask {
+  font-size: 12px;
+  font-weight: 800;
+  color: #6d4c41;
+}
+
+.eng-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.eng-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 10px;
+  text-align: left;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #2c1e16;
+  background: #fff;
+  border: 2px solid #3e2723;
+  border-radius: 7px;
+  box-shadow: 0 3px 0 #3e2723;
+  cursor: pointer;
+}
+
+.eng-option.is-zh {
+  font-family: inherit;
+  font-size: 13.5px;
+}
+
+.eng-option-key {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 900;
+  color: #fff;
+  background: #8d6e63;
+  border-radius: 50%;
+}
+
+.eng-quiz.is-answered .eng-option {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.eng-quiz.is-answered .eng-option.is-correct {
+  opacity: 1;
+  background: #dcfce7;
+  border-color: #15803d;
+  box-shadow: 0 3px 0 #15803d;
+}
+
+.eng-quiz.is-answered .eng-option.is-correct .eng-option-key {
+  background: #15803d;
+}
+
+.eng-quiz.is-answered .eng-option.is-wrong {
+  opacity: 1;
+  background: #fee2e2;
+  border-color: #b91c1c;
+  box-shadow: 0 3px 0 #b91c1c;
+}
+
+.eng-quiz.is-answered .eng-option.is-wrong .eng-option-key {
+  background: #b91c1c;
+}
+
+.eng-feedback {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 10px;
+  background: #fdf6e3;
+  border: 2px dashed #b59469;
+  border-radius: 7px;
+}
+
+.eng-verdict {
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.eng-verdict.is-good {
+  color: #15803d;
+}
+
+.eng-verdict.is-bad {
+  color: #b91c1c;
+}
+
+.eng-reveal-label {
+  font-size: 11.5px;
+  color: #6d4c41;
+  line-height: 1.4;
+}
+
+.eng-answer {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #1a237e;
+}
+
+.eng-answer-zh {
+  font-size: 12.5px;
+  color: #5d4037;
+}
+
+.eng-tip {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #3e2723;
+}
+
+.eng-next {
+  margin-top: 4px;
+  padding: 9px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 900;
+  color: #3e2723;
+  background: #ffe680;
+  border: 2px solid #3e2723;
+  border-radius: 7px;
+  box-shadow: 0 3px 0 #3e2723;
+  cursor: pointer;
+}

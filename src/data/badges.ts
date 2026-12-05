@@ -215,6 +215,27 @@ export const BADGE_CONFIGS: readonly BadgeConfig[] = [
     progress: (c) => c.masteredSkillCount
   },
 
+  {
+    id: 'english_50',
+    group: 'care',
+    icon: '🗣️',
+    name: '會話新手',
+    description: '英文會話練習累計答對 50 題',
+    target: 50,
+    reward: 60,
+    progress: (c) => c.state.stats.englishCorrect
+  },
+  {
+    id: 'english_300',
+    group: 'care',
+    icon: '🌍',
+    name: '會話達人',
+    description: '英文會話練習累計答對 300 題',
+    target: 300,
+    reward: 200,
+    progress: (c) => c.state.stats.englishCorrect
+  },
+
   // ==================== 🎾 玩耍 ====================
   {
     id: 'fetch_30',

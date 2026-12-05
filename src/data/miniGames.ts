@@ -8,7 +8,8 @@ export type MiniGameId =
   | 'bubble'
   | 'frisbee'
   | 'fishing'
-  | 'agility';
+  | 'agility'
+  | 'english';
 
 /** 遊戲地點：home 放在「賺金幣」選單，park 放在「散步」出門選單 */
 export type MiniGameLocation = 'home' | 'park';
@@ -131,6 +132,21 @@ export const MINI_GAME_CONFIGS: readonly MiniGameConfig[] = [
     happinessDelta: 5,
     hungerDelta: 0,
     hygieneDelta: 5
+  },
+  {
+    id: 'english',
+    location: 'home',
+    emoji: '🗣️',
+    title: '英文會話練習',
+    desc: '10 題生活會話：聽對方說、選出最自然的回答，附發音與小技巧',
+    hint: '🔊 點喇叭可以再聽一次，🐢 是慢速',
+    resultTitle: '🗣️ 會話練習結束！結算結果',
+    sceneKey: 'EnglishScene',
+    durationSec: 0,
+    coinDivisor: 3,
+    happinessDelta: 6,
+    hungerDelta: -2,
+    hygieneDelta: 0
   },
   {
     id: 'frisbee',

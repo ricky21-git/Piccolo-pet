@@ -288,6 +288,8 @@ export interface PetState {
   redEnvelopeYear: number;
   /** 已領跨年煙火獎勵的年份（0 = 還沒領過） */
   fireworksWatchYear: number;
+  /** 🗣️ 英文會話錯題本：答錯的題目 ID（答對後移除），出題時優先複習 */
+  englishReview: string[];
   /** 📔 狗狗日記：自動記錄的回憶（舊 → 新，最多保留 DIARY_MAX_ENTRIES 則） */
   diary: DiaryEntry[];
 }
@@ -327,6 +329,8 @@ export interface LifetimeStats {
   giftsReceived: number;
   /** 回應狗狗禮物（摸摸牠／回送餅乾）的次數 */
   giftReplies: number;
+  /** 英文會話練習累計答對題數 */
+  englishCorrect: number;
   /** 曾經發現過的房間熱點 ID（不分日期） */
   hotspotsFound: string[];
   /** 曾經同時持有的最多金幣 */
