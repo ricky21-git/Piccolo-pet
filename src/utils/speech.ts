@@ -48,6 +48,9 @@ export const SPEECH_LEGACY =
 
 if (isSpeechAvailable()) {
   // Chrome 的語音清單是非同步載入
+  // 先載入語音清單：iPhone Safari 沒呼叫過 getVoices() 時發音可能不會開始
+  // （?speechdebug 面板會一直呼叫 getVoices()，所以開診斷時正常、沒開時沒聲音）
+  window.speechSynthesis.getVoices();
   window.speechSynthesis.addEventListener?.('voiceschanged', () => {
     cachedVoice = undefined;
   });
@@ -246,6 +249,8 @@ export function logSpeech(line: string): void {
 
 /** 實際要用的語音：iOS 不指定語音（指定未下載的語音會完全沒聲音），交給系統依 lang 選 */
 export function getSpeakVoice(): SpeechSynthesisVoice | null {
+  // iOS 雖然不指定語音，也要先讀一次語音清單（見上方說明）
+  if (isSpeechAvailable()) window.speechSynthesis.getVoices();
   if (SPEECH_LEGACY) return pickVoice();
   return isIOS ? null : pickVoice();
 }
