@@ -166,6 +166,7 @@ export class AgilityScene extends Phaser.Scene {
     this.setupDeviceOrientation();
 
     this.input.on('pointerdown', this.handleDown, this);
+    this.input.on('pointermove', this.handleMove, this);
     this.input.on('pointerup', this.handleUp, this);
     this.input.on('pointerupoutside', this.handleUp, this);
     this.input.keyboard?.on('keydown-SPACE', this.handleSpaceKey, this);
@@ -533,16 +534,44 @@ export class AgilityScene extends Phaser.Scene {
       this.seesawTouchDir = 0;
       this.updateSeesawButtonHighlight();
     }
-    if (this.active !== 'tunnel' || !this.swipeStart) return;
-    const dx = pointer.worldX - this.swipeStart.x;
-    const dy = pointer.worldY - this.swipeStart.y;
+    if (this.active !== 'tunnel') return;
+    // 手指可能在狗狗跑進場時（隧道尚未啟用）就已按下，此時沒有 swipeStart，改用按下位置
+    const start = this.swipeStart ?? { x: pointer.downX, y: pointer.downY };
+    const dx = pointer.worldX - start.x;
+    const dy = pointer.worldY - start.y;
     this.swipeStart = null;
-    if (dx >= TUNNEL_SWIPE_MIN && Math.abs(dx) > Math.abs(dy)) {
-      this.soundManager?.playClick();
-      this.clearStation();
+    if (this.isTunnelSwipe(dx, dy)) {
+      this.passTunnel();
     } else if (Math.hypot(dx, dy) > 20) {
       this.addMistake('方向不對！往右滑');
+    } else {
+      this.popup(OB_X, 195, '👉 按住往右滑！', 'coin');
     }
+  }
+
+  /** 滑動途中達到門檻就立即過關，不必等放開手指（避免 touchcancel / 放開事件遺失時沒反應） */
+  private handleMove(pointer: Phaser.Input.Pointer): void {
+    if (this.active !== 'tunnel' || !pointer.isDown) return;
+    if (!this.swipeStart) {
+      // 隧道啟用前就已按下的手指：以按下位置為起點，讓提早開始的滑動也算數
+      this.swipeStart = { x: pointer.downX, y: pointer.downY };
+    }
+    const dx = pointer.worldX - this.swipeStart.x;
+    const dy = pointer.worldY - this.swipeStart.y;
+    if (this.isTunnelSwipe(dx, dy)) {
+      this.swipeStart = null;
+      this.passTunnel();
+    }
+  }
+
+  private isTunnelSwipe(dx: number, dy: number): boolean {
+    return dx >= TUNNEL_SWIPE_MIN && Math.abs(dx) > Math.abs(dy);
+  }
+
+  private passTunnel(): void {
+    if (this.active !== 'tunnel') return;
+    this.soundManager?.playClick();
+    this.clearStation();
   }
 
   private handleSpaceKey(): void {
