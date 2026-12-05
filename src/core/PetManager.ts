@@ -96,6 +96,10 @@ export const DIARY_MAX_ENTRIES = 300;
 const COMPANION_MILESTONES = [3, 7, 14, 30, 50, 100, 200, 365, 500, 730, 1000];
 /** 打開今日英文小卡的獎勵 */
 export const DAILY_PHRASE_REWARD = { coins: 5, happiness: 3 };
+/** 間隔複習：答錯後第 0 階 1 天後複習，之後每次到期答對依序隔 3、7、14 天，最後一階答對就畢業 */
+export const ENGLISH_SRS_INTERVALS = [1, 3, 7, 14] as const;
+/** 錯題本最多保留幾題 */
+const ENGLISH_REVIEW_MAX = 60;
 /** 今日 4 項任務全完成的全勤獎勵 */
 export const DAILY_ALL_BONUS = 40;
 
@@ -285,9 +289,29 @@ export class PetManager {
     return [...(this.state.englishReview ?? [])];
   }
 
-  /** 記錄單題作答：答錯放進錯題本（最多 60 題），答對就從錯題本移除並累計答對數 */
+  /** 今天到期、該複習的錯題（間隔複習） */
+  getEnglishDueReview(): string[] {
+    const today = this.getTodayKey();
+    const srs = this.state.englishSrs ?? {};
+    return (this.state.englishReview ?? []).filter((id) => (srs[id]?.due ?? today) <= today);
+  }
+
+  /** N 天後的日期字串 (YYYY-MM-DD) */
+  private dateKeyAfter(days: number): string {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    return this.getTodayKey(d);
+  }
+
+  /**
+   * 記錄單題作答（間隔複習）：
+   * - 答錯：放進錯題本（最多 60 題），明天再複習，重新從第 0 階開始
+   * - 到期的錯題答對：往下一階（1 → 3 → 7 → 14 天），最後一階也答對就畢業、移出錯題本
+   * - 還沒到期就答對：維持原排程（避免一天內刷題就畢業）
+   */
   recordEnglishAnswer(phraseId: string, correct: boolean): void {
     if (!Array.isArray(this.state.englishReview)) this.state.englishReview = [];
+    if (!this.state.englishSrs) this.state.englishSrs = {};
     const phrase = getEnglishPhrase(phraseId);
     if (phrase) {
       if (!this.state.englishProgress) this.state.englishProgress = {};
@@ -297,14 +321,42 @@ export class PetManager {
       this.state.englishProgress[phrase.cat] = prog;
     }
     this.touchEnglishDay();
-    const list = this.state.englishReview.filter((id) => id !== phraseId);
+    const srs = this.state.englishSrs;
+    let list = this.state.englishReview;
+    const today = this.getTodayKey();
     if (correct) {
       this.state.stats.englishCorrect += 1;
+      const entry = list.includes(phraseId) ? (srs[phraseId] ?? { stage: 0, due: today }) : null;
+      if (entry && entry.due <= today) {
+        const stage = entry.stage + 1;
+        if (stage >= ENGLISH_SRS_INTERVALS.length) {
+          list = list.filter((id) => id !== phraseId);
+          delete srs[phraseId];
+        } else {
+          srs[phraseId] = { stage, due: this.dateKeyAfter(ENGLISH_SRS_INTERVALS[stage]) };
+        }
+      }
     } else {
-      list.push(phraseId);
-      if (list.length > 60) list.splice(0, list.length - 60);
+      list = [...list.filter((id) => id !== phraseId), phraseId];
+      srs[phraseId] = { stage: 0, due: this.dateKeyAfter(ENGLISH_SRS_INTERVALS[0]) };
+      if (list.length > ENGLISH_REVIEW_MAX) {
+        list.splice(0, list.length - ENGLISH_REVIEW_MAX).forEach((id) => delete srs[id]);
+      }
     }
     this.state.englishReview = list;
+    void this.save();
+    this.notify();
+  }
+
+  /** 記錄不在題庫裡的練習（連續對話）：只算學習天數、答對數與「連續對話」統計 */
+  recordEnglishPractice(progressKey: string, correct: boolean): void {
+    if (!this.state.englishProgress) this.state.englishProgress = {};
+    const prog = this.state.englishProgress[progressKey] ?? { answered: 0, correct: 0 };
+    prog.answered += 1;
+    if (correct) prog.correct += 1;
+    this.state.englishProgress[progressKey] = prog;
+    this.touchEnglishDay();
+    if (correct) this.state.stats.englishCorrect += 1;
     void this.save();
     this.notify();
   }
@@ -341,6 +393,20 @@ export class PetManager {
   /** 各主題作答統計 */
   getEnglishProgress(): Record<string, { answered: number; correct: number }> {
     return Object.fromEntries(Object.entries(this.state.englishProgress ?? {}).map(([k, v]) => [k, { ...v }]));
+  }
+
+  /** 間隔複習排程：只保留合法的題目 ID 與日期格式 */
+  private sanitizeEnglishSrs(raw: unknown): Record<string, { stage: number; due: string }> {
+    if (!raw || typeof raw !== 'object') return {};
+    const out: Record<string, { stage: number; due: string }> = {};
+    for (const [id, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (!getEnglishPhrase(id) || !v || typeof v !== 'object') continue;
+      const due = (v as { due?: unknown }).due;
+      if (typeof due !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(due)) continue;
+      const stage = Math.max(0, Math.min(ENGLISH_SRS_INTERVALS.length - 1, Math.floor(Number((v as { stage?: unknown }).stage) || 0)));
+      out[id] = { stage, due };
+    }
+    return out;
   }
 
   private sanitizeEnglishProgress(raw: unknown): Record<string, { answered: number; correct: number }> {
@@ -511,6 +577,7 @@ export class PetManager {
       redEnvelopeYear: 0,
       fireworksWatchYear: 0,
       englishReview: [],
+      englishSrs: {},
       englishProgress: {},
       englishStreak: { count: 0, best: 0, lastDate: '' },
       dailyPhrase: { date: '', id: '', claimed: false },
@@ -728,6 +795,7 @@ export class PetManager {
         englishReview: Array.isArray(raw.englishReview)
           ? raw.englishReview.filter((id): id is string => typeof id === 'string' && !!getEnglishPhrase(id))
           : [],
+        englishSrs: this.sanitizeEnglishSrs(raw.englishSrs),
         diary: this.sanitizeDiary(raw.diary)
       };
       if (this.state.diary.length === 0) {
@@ -1210,6 +1278,7 @@ export class PetManager {
       foundDogGifts: [...this.state.foundDogGifts],
       dogGiftCounts: { ...this.state.dogGiftCounts },
       englishReview: [...(this.state.englishReview ?? [])],
+      englishSrs: Object.fromEntries(Object.entries(this.state.englishSrs ?? {}).map(([k, v]) => [k, { ...v }])),
       dailyPhrase: { ...this.state.dailyPhrase },
       englishProgress: Object.fromEntries(
         Object.entries(this.state.englishProgress ?? {}).map(([k, v]) => [k, { ...v }])

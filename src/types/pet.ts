@@ -299,8 +299,10 @@ export interface PetState {
   englishProgress: Record<string, EnglishTopicProgress>;
   /** 🔥 連續學英文天數 */
   englishStreak: EnglishStreak;
-  /** 🗣️ 英文會話錯題本：答錯的題目 ID（答對後移除），出題時優先複習 */
+  /** 🗣️ 英文會話錯題本：答錯的題目 ID（間隔複習畢業後移除），出題時優先複習 */
   englishReview: string[];
+  /** 📅 間隔複習排程（key = 題目 ID）：答錯後 1、3、7、14 天再出現，全部答對才畢業 */
+  englishSrs: Record<string, EnglishSrsEntry>;
   /** 📔 狗狗日記：自動記錄的回憶（舊 → 新，最多保留 DIARY_MAX_ENTRIES 則） */
   diary: DiaryEntry[];
 }
@@ -309,6 +311,14 @@ export interface PetState {
 export interface EnglishTopicProgress {
   answered: number;
   correct: number;
+}
+
+/** 間隔複習：目前在第幾階段、下次該複習的日期 */
+export interface EnglishSrsEntry {
+  /** 0 = 剛答錯；每次到期答對 +1，超過最後一階就畢業 */
+  stage: number;
+  /** 下次複習日期 (YYYY-MM-DD) */
+  due: string;
 }
 
 /** 連續學英文天數（打開今日英文或玩英文會話都算） */

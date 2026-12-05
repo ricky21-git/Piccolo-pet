@@ -16,13 +16,19 @@ const SPEAK_AFTER_SFX_MS = 750;
 const MODE_TITLES: Record<EnglishQuestionPayload['mode'], string> = {
   reply: '💬 對方說',
   say: '🎯 情境',
-  listen: '🎧 聽力'
+  listen: '🎧 聽力',
+  order: '🧩 排句子',
+  cloze: '✍️ 聽音填空',
+  dialogue: '🗨️ 回應對方'
 };
 
 const MODE_ASKS: Record<EnglishQuestionPayload['mode'], string> = {
   reply: '怎麼回比較自然？',
   say: '英文該怎麼說？',
-  listen: '這句是什麼意思？'
+  listen: '這句是什麼意思？',
+  order: '依序點選單字，排出正確的英文句子',
+  cloze: '聽聽看，空格裡是哪個字？',
+  dialogue: '怎麼回比較自然？'
 };
 
 /**
@@ -78,6 +84,17 @@ export class EnglishQuizOverlay {
       } else if (action === 'speak' || action === 'slow') {
         this.cancelAutoSpeak();
         speakEnglish(el.dataset.text || this.speakText, action === 'slow');
+      } else if (action === 'token') {
+        this.moveToken(el);
+      } else if (action === 'order-clear') {
+        this.clearOrder();
+      } else if (action === 'order-submit') {
+        if (this.root.classList.contains('is-answered')) return;
+        const tokens = [...this.root.querySelectorAll<HTMLElement>('.eng-order-answer .eng-token')].map(
+          (t) => t.dataset.word ?? ''
+        );
+        if (tokens.length === 0) return;
+        this.game.events.emit('english-answer-order', tokens);
       } else if (action === 'option') {
         if (this.root.classList.contains('is-answered')) return;
         this.game.events.emit('english-answer', Number(el.dataset.index));
@@ -152,9 +169,17 @@ export class EnglishQuizOverlay {
       p.streak.count > 0
         ? `🔥 連續 ${p.streak.count} 天${p.streak.studiedToday ? '' : '（今天還沒學）'}`
         : '🔥 今天開始連續學習吧';
+    const due =
+      p.dueCount > 0
+        ? `<button type="button" class="eng-topic eng-topic-due" data-eng="topic" data-topic="due">📅 今日待複習（${p.dueCount} 題）<span class="eng-topic-note">答錯的句子隔 1、3、7、14 天再出現，記得更牢</span></button>`
+        : '';
     const review =
       p.reviewCount > 0
-        ? `<button type="button" class="eng-topic eng-topic-review" data-eng="topic" data-topic="review">📕 錯題複習（${p.reviewCount} 題）</button>`
+        ? `<button type="button" class="eng-topic eng-topic-review" data-eng="topic" data-topic="review">📕 錯題本（${p.reviewCount} 題）</button>`
+        : '';
+    const dialogue =
+      p.dialogueCount > 0
+        ? `<button type="button" class="eng-topic eng-topic-dialogue" data-eng="topic" data-topic="dialogue">🗨️ 連續對話<span class="eng-topic-note">同一個情境連續 4 回合，像真的在聊天（${p.dialogueCount} 個情境）</span></button>`
         : '';
     const book =
       p.bookCount >= BOOK_TOPIC_MIN
@@ -170,10 +195,12 @@ export class EnglishQuizOverlay {
           <span>${streakText}</span>
           <span>🏅 最佳 ${p.streak.best} 天</span>
           <span>✅ 總答對率 ${overall}（${totals.answered} 題）</span>
-          <span>📕 錯題 ${p.reviewCount}・📒 收藏 ${p.bookCount}</span>
+          <span>📅 待複習 ${p.dueCount}・📕 錯題 ${p.reviewCount}・📒 收藏 ${p.bookCount}</span>
         </div>
-        <div class="eng-sub">一局 10 題・答對 +10、連續答對加分、聽力題 +2、跟讀達標 +3</div>
-        <button type="button" class="eng-topic eng-topic-mix" data-eng="topic" data-topic="mix">🎲 綜合（含錯題複習）</button>
+        <div class="eng-sub">一局 10 題・答對 +10、連續答對加分、聽力／填空 +2、排句子 +2、跟讀達標 +3</div>
+        ${due}
+        <button type="button" class="eng-topic eng-topic-mix" data-eng="topic" data-topic="mix">🎲 綜合（含今日複習）</button>
+        ${dialogue}
         ${review}
         ${book}
         <div class="eng-group-title">🌱 基礎情境</div>
@@ -195,15 +222,45 @@ export class EnglishQuizOverlay {
     let prompt = '';
     if (p.mode === 'reply') {
       prompt = `<div class="eng-prompt-en">“${escapeHtml(p.speakText ?? '')}”</div>${this.speakButtons()}`;
+    } else if (p.mode === 'dialogue' && p.dialogue) {
+      const d = p.dialogue;
+      const history = d.history
+        .map(
+          (h) => `<div class="eng-bubble is-they">${escapeHtml(h.they)}</div><div class="eng-bubble is-you">${escapeHtml(h.you)}</div>`
+        )
+        .join('');
+      prompt = `
+        <div class="eng-dialogue-head">${d.emoji} ${escapeHtml(d.title)}<span>第 ${d.turn} / ${d.turns} 回合</span></div>
+        <div class="eng-dialogue-scene">${escapeHtml(d.scene)}</div>
+        <div class="eng-chat">${history}<div class="eng-bubble is-they is-current">${escapeHtml(p.speakText ?? '')}</div></div>
+        ${this.speakButtons()}`;
     } else if (p.mode === 'listen') {
       prompt = `<div class="eng-prompt-listen">${this.speakButtons(true)}</div>`;
+    } else if (p.mode === 'cloze') {
+      prompt = `<div class="eng-prompt-listen">${this.speakButtons(true)}</div>
+        <div class="eng-cloze">${escapeHtml(p.clozeText ?? '').replace('____', '<span class="eng-cloze-blank">？</span>')}</div>`;
     } else {
       prompt = `<div class="eng-prompt-zh">${escapeHtml(p.situation ?? '')}</div>`;
     }
+    const tokens = (p.tokens ?? [])
+      .map(
+        (t, i) =>
+          `<button type="button" class="eng-token" data-eng="token" data-word="${escapeHtml(t)}" data-i="${i}">${escapeHtml(t)}</button>`
+      )
+      .join('');
+    const orderArea =
+      p.mode === 'order'
+        ? `<div class="eng-order-answer" aria-label="你排的句子"><span class="eng-order-placeholder">點下面的單字放到這裡</span></div>
+          <div class="eng-order-pool">${tokens}</div>
+          <div class="eng-order-actions">
+            <button type="button" class="eng-order-btn" data-eng="order-clear">↩ 重排</button>
+            <button type="button" class="eng-order-btn is-primary" data-eng="order-submit" disabled>✔ 確定</button>
+          </div>`
+        : '';
     const options = p.options
       .map(
         (o, i) =>
-          `<button type="button" class="eng-option ${p.mode === 'listen' ? 'is-zh' : ''}" data-eng="option" data-index="${i}">
+          `<button type="button" class="eng-option ${p.mode === 'listen' ? 'is-zh' : ''} ${p.mode === 'cloze' ? 'is-word' : ''}" data-eng="option" data-index="${i}">
             <span class="eng-option-key">${'ABC'[i]}</span><span>${escapeHtml(o)}</span>
           </button>`
       )
@@ -215,10 +272,14 @@ export class EnglishQuizOverlay {
         <div class="eng-mode">${MODE_TITLES[p.mode]}</div>
         ${prompt}
         <div class="eng-ask">${MODE_ASKS[p.mode]}</div>
+        ${orderArea}
         <div class="eng-options">${options}</div>
         <div class="eng-feedback hidden"></div>
       </div>`;
     this.show();
+    // 連續對話：捲到最新一句，讓對方現在說的話一定看得到
+    const chat = this.root.querySelector<HTMLElement>('.eng-chat');
+    if (chat) chat.scrollTop = chat.scrollHeight;
     // 稍等翻題的點擊音效結束再唸（iOS 上音效和發音同時開始，發音會被切斷）
     if (this.speakText && !this.muted) {
       this.scheduleAutoSpeak(() => {
@@ -243,6 +304,39 @@ export class EnglishQuizOverlay {
     if (progress) progress.textContent = this.progressText;
   }
 
+  /** 排句子：單字在「答案列」和「單字池」之間移動 */
+  private moveToken(el: HTMLElement): void {
+    if (this.root.classList.contains('is-answered')) return;
+    const answer = this.root.querySelector<HTMLElement>('.eng-order-answer');
+    const pool = this.root.querySelector<HTMLElement>('.eng-order-pool');
+    if (!answer || !pool) return;
+    if (el.parentElement === pool) answer.appendChild(el);
+    else pool.appendChild(el);
+    this.soundManager.playClick();
+    this.updateOrderState();
+  }
+
+  private clearOrder(): void {
+    if (this.root.classList.contains('is-answered')) return;
+    const pool = this.root.querySelector<HTMLElement>('.eng-order-pool');
+    if (!pool) return;
+    [...this.root.querySelectorAll<HTMLElement>('.eng-order-answer .eng-token')]
+      .sort((a, b) => Number(a.dataset.i) - Number(b.dataset.i))
+      .forEach((t) => pool.appendChild(t));
+    this.updateOrderState();
+  }
+
+  private updateOrderState(): void {
+    const answer = this.root.querySelector<HTMLElement>('.eng-order-answer');
+    const pool = this.root.querySelector<HTMLElement>('.eng-order-pool');
+    const submit = this.root.querySelector<HTMLButtonElement>('[data-eng="order-submit"]');
+    if (!answer || !pool || !submit) return;
+    const placed = answer.querySelectorAll('.eng-token').length;
+    answer.querySelector('.eng-order-placeholder')?.classList.toggle('hidden', placed > 0);
+    // 全部單字都放上去才能送出
+    submit.disabled = pool.querySelectorAll('.eng-token').length > 0;
+  }
+
   private speakButtons(big = false): string {
     return `
       <div class="eng-speak-row ${big ? 'is-big' : ''}">
@@ -260,12 +354,16 @@ export class EnglishQuizOverlay {
     });
 
     // 聽力題作答後才揭曉英文原句
+    const mode = this.current?.mode;
+    this.root.querySelector('.eng-order-answer')?.classList.add(p.correct ? 'is-correct' : 'is-wrong');
     const listenReveal =
-      this.current?.mode === 'listen'
-        ? `<div class="eng-reveal-label">你聽到的是：</div>`
-        : this.current?.mode === 'reply' && p.ask
+      mode === 'listen' || mode === 'cloze'
+        ? `<div class="eng-reveal-label">${mode === 'cloze' ? '完整句子：' : '你聽到的是：'}</div>`
+        : (mode === 'reply' || mode === 'dialogue') && p.ask
           ? `<div class="eng-reveal-label">對方：${escapeHtml(p.ask)}<br />你可以說：</div>`
-          : '';
+          : mode === 'order' && !p.correct && p.orderAnswer
+            ? `<div class="eng-reveal-label">你排的是：${escapeHtml(p.orderAnswer)}<br />正確順序：</div>`
+            : '';
     const verdict = p.correct
       ? `✅ 答對了！+${p.points}${p.streak >= 2 ? `（連續 ${p.streak} 題 🔥）` : ''}`
       : '❌ 差一點！正確說法是：';

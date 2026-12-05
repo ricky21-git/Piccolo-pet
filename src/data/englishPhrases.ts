@@ -10,6 +10,8 @@
  */
 
 import { ENGLISH_PHRASES_EXTRA } from './englishPhrasesExtra';
+import { ENGLISH_PHRASES_MORE_1 } from './englishPhrasesMore1';
+import { ENGLISH_PHRASES_MORE_2 } from './englishPhrasesMore2';
 
 export type EnglishCategory =
   | 'greet'
@@ -28,7 +30,17 @@ export type EnglishCategory =
   | 'smalltalk'
   | 'decline'
   | 'complain'
-  | 'email';
+  | 'email'
+  | 'grocery'
+  | 'salon'
+  | 'repair'
+  | 'car'
+  | 'immigration'
+  | 'party'
+  | 'school'
+  | 'tech'
+  | 'meeting'
+  | 'service';
 
 export interface EnglishPhrase {
   id: string;
@@ -62,10 +74,20 @@ export const ENGLISH_CATEGORIES: readonly EnglishCategoryConfig[] = [
   { id: 'housing', emoji: '🏠', name: '租屋生活' },
   { id: 'bank', emoji: '🏦', name: '銀行郵局' },
   { id: 'gym', emoji: '🏋️', name: '運動健身' },
+  { id: 'grocery', emoji: '🛒', name: '超市採買' },
+  { id: 'salon', emoji: '💇', name: '美髮美容' },
+  { id: 'repair', emoji: '🔧', name: '修繕維修' },
+  { id: 'car', emoji: '🚗', name: '租車加油' },
+  { id: 'immigration', emoji: '🛂', name: '旅行入境' },
+  { id: 'party', emoji: '🎉', name: '聚會社交' },
+  { id: 'school', emoji: '🏫', name: '孩子學校' },
+  { id: 'tech', emoji: '💻', name: '科技網路' },
   { id: 'smalltalk', emoji: '💬', name: '閒聊接話', advanced: true },
   { id: 'decline', emoji: '🙅', name: '委婉拒絕', advanced: true },
   { id: 'complain', emoji: '😤', name: '抱怨客訴', advanced: true },
-  { id: 'email', emoji: '✉️', name: '商務書信', advanced: true }
+  { id: 'email', emoji: '✉️', name: '商務書信', advanced: true },
+  { id: 'meeting', emoji: '📊', name: '商務會議', advanced: true },
+  { id: 'service', emoji: '☎️', name: '客服電話', advanced: true }
 ];
 
 const BASE_PHRASES: readonly EnglishPhrase[] = [
@@ -1080,7 +1102,12 @@ const BASE_PHRASES: readonly EnglishPhrase[] = [
 ];
 
 /** 全部題目（基礎 120 題 + 擴充包） */
-export const ENGLISH_PHRASES: readonly EnglishPhrase[] = [...BASE_PHRASES, ...ENGLISH_PHRASES_EXTRA];
+export const ENGLISH_PHRASES: readonly EnglishPhrase[] = [
+  ...BASE_PHRASES,
+  ...ENGLISH_PHRASES_EXTRA,
+  ...ENGLISH_PHRASES_MORE_1,
+  ...ENGLISH_PHRASES_MORE_2
+];
 
 export function getEnglishPhrase(id: string): EnglishPhrase | undefined {
   return ENGLISH_PHRASES.find((p) => p.id === id);
