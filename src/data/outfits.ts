@@ -15,7 +15,17 @@ export type OutfitId =
   | 'tartan'
   | 'space'
   | 'royal'
+  | 'aloha'
+  | 'knit'
+  | 'denim'
+  | 'lifevest'
+  | 'soccer'
+  | 'firefighter'
+  | 'frog'
+  | 'wizard'
+  | 'velvet'
   | 'santa'
+  | 'pumpkin'
   | 'partyhat';
 
 /** 服裝分類（商店 / 衣櫃標籤用） */
@@ -59,7 +69,7 @@ function textureKeys(id: OutfitId): { main: string; extra: string } {
   return { main: `outfit_${id}_main`, extra: `outfit_${id}_extra` };
 }
 
-/** 13 筆服裝選項（含 'none' 原本造型、12 月限定聖誕帽與跨年限定派對帽），價格對齊現有金幣經濟（小遊戲一局約 50~150 🪙） */
+/** 23 筆服裝選項（含 'none' 原本造型、10 月限定南瓜裝、12 月限定聖誕帽與跨年限定派對帽），價格對齊現有金幣經濟（小遊戲一局約 50~150 🪙） */
 export const OUTFIT_CONFIGS: readonly OutfitConfig[] = [
   {
     id: 'none',
@@ -159,6 +169,100 @@ export const OUTFIT_CONFIGS: readonly OutfitConfig[] = [
     category: 'luxury',
     icon: '👑',
     textureKey: textureKeys('royal')
+  },
+  {
+    id: 'aloha',
+    name: '夏威夷花襯衫',
+    description: '湖水綠扶桑花襯衫，一穿就像在海邊度假',
+    price: 140,
+    category: 'daily',
+    icon: '🌺',
+    textureKey: textureKeys('aloha')
+  },
+  {
+    id: 'knit',
+    name: '麻花針織毛衣',
+    description: '森林綠高領麻花毛衣，冬天窩著最暖',
+    price: 160,
+    category: 'daily',
+    icon: '🧶',
+    textureKey: textureKeys('knit')
+  },
+  {
+    id: 'denim',
+    name: '牛仔丹寧背心',
+    description: '淺藍丹寧配銅釦和背後小布章，率性又帥氣',
+    price: 200,
+    category: 'daily',
+    icon: '👖',
+    textureKey: textureKeys('denim')
+  },
+  {
+    id: 'lifevest',
+    name: '亮橘救生衣',
+    description: '反光條救生衣，玩水也安心',
+    price: 200,
+    category: 'sport',
+    icon: '🛟',
+    textureKey: textureKeys('lifevest')
+  },
+  {
+    id: 'soccer',
+    name: '10 號足球球衣',
+    description: '紅色 10 號球衣，球場上的王牌前鋒',
+    price: 240,
+    category: 'sport',
+    icon: '⚽',
+    textureKey: textureKeys('soccer')
+  },
+  {
+    id: 'frog',
+    name: '青蛙連帽裝',
+    description: '螢光綠青蛙帽 T，帽子上還有兩顆圓眼睛，呱呱～',
+    price: 280,
+    category: 'cosplay',
+    icon: '🐸',
+    textureKey: textureKeys('frog')
+  },
+  {
+    id: 'firefighter',
+    name: '消防小隊員',
+    description: '紅色消防頭盔加反光背心，出動救援！',
+    price: 320,
+    category: 'cosplay',
+    icon: '🚒',
+    textureKey: textureKeys('firefighter'),
+    headroom: 22
+  },
+  {
+    id: 'wizard',
+    name: '星空魔法師',
+    description: '紫色星星斗篷配尖尖魔法帽，咻～變出零食',
+    price: 450,
+    category: 'luxury',
+    icon: '🧙',
+    textureKey: textureKeys('wizard'),
+    headroom: 16
+  },
+  {
+    id: 'velvet',
+    name: '酒紅絲絨紳士背心',
+    description: '絲絨背心配金懷錶鍊與小領結，優雅紳士',
+    price: 480,
+    category: 'luxury',
+    icon: '🎩',
+    textureKey: textureKeys('velvet')
+  },
+  {
+    id: 'pumpkin',
+    name: '萬聖節南瓜裝',
+    description: '圓滾滾南瓜背心配綠葉小蒂頭，不給糖就搗蛋！',
+    price: 150,
+    category: 'cosplay',
+    icon: '🎃',
+    textureKey: textureKeys('pumpkin'),
+    limited: { label: '🎃 10 月限定', isOnSale: () => new Date().getMonth() === 9 },
+    headroom: 12
   },
   {
     id: 'santa',

@@ -58,6 +58,17 @@ OUTFITS = [
     ("santa", "santa.png"),
     # 跨年派對帽：使用者以 Gemini 依 raw_outfits/pose_reference.png 重繪（純白底 PNG）
     ("partyhat", "partyhat.png"),
+    # 第二波 10 套：使用者以 Gemini 依 raw_outfits/pose_reference.png 重繪（2 欄 x 6 列、純白底）
+    ("aloha", "aloha.jpg"),
+    ("knit", "knit.jpg"),
+    ("denim", "denim.jpg"),
+    ("lifevest", "lifevest.jpg"),
+    ("soccer", "soccer.jpg"),
+    ("firefighter", "firefighter.jpg"),
+    ("frog", "frog.jpg"),
+    ("wizard", "wizard_fixed.png"),  # 左欄站姿腳底與吃飯帽尖只隔 2px，往上移 24px 分開
+    ("velvet", "velvet.jpg"),
+    ("pumpkin", "pumpkin.jpg"),
 ]
 
 # 偵測順序 → 全域姿勢索引（0~7 = pet_sheet，8~11 = pet_extra_sheet；None = 略過重複圖）
