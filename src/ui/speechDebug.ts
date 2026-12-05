@@ -8,7 +8,7 @@ export function maybeShowSpeechDebug(): void {
   if (!new URLSearchParams(window.location.search).has('speechdebug')) return;
 
   const panel = document.createElement('div');
-  panel.style.cssText = [
+  const PANEL_STYLE = [
     'position:fixed',
     'left:8px',
     'right:8px',
@@ -23,7 +23,38 @@ export function maybeShowSpeechDebug(): void {
     'border:2px solid #facc15',
     'border-radius:8px'
   ].join(';');
+  panel.style.cssText = PANEL_STYLE;
   document.body.appendChild(panel);
+
+  // 縮小後只剩右上角一顆小按鈕，不擋遊戲；背景持續記錄，點開即可複製
+  const pill = document.createElement('button');
+  pill.type = 'button';
+  pill.style.cssText = [
+    'position:fixed',
+    'top:calc(env(safe-area-inset-top, 0px) + 6px)',
+    'right:6px',
+    'z-index:99999',
+    'padding:5px 9px',
+    'font:12px ui-monospace,Menlo,monospace',
+    'color:#facc15',
+    'background:rgba(15,15,25,0.9)',
+    'border:2px solid #facc15',
+    'border-radius:14px',
+    'display:none'
+  ].join(';');
+  document.body.appendChild(pill);
+  let minimized = false;
+  const setMinimized = (value: boolean) => {
+    minimized = value;
+    panel.style.display = value ? 'none' : 'block';
+    pill.style.display = value ? 'block' : 'none';
+    if (!value) render();
+    else updatePill();
+  };
+  const updatePill = () => {
+    pill.textContent = `🔧 診斷（${speechLog.length + extraLog.length}）`;
+  };
+  pill.addEventListener('click', () => setMinimized(false));
 
   const synth = isSpeechAvailable() ? window.speechSynthesis : null;
 
@@ -65,6 +96,10 @@ export function maybeShowSpeechDebug(): void {
   };
 
   const render = () => {
+    if (minimized) {
+      updatePill();
+      return;
+    }
     panel.innerHTML = `
       <div style="font-weight:700;color:#facc15;margin-bottom:6px">🔧 發音診斷（截圖或按「複製」回報）</div>
       <pre style="white-space:pre-wrap;margin:0 0 8px">${escapeHtml(info())}</pre>
@@ -73,6 +108,7 @@ export function maybeShowSpeechDebug(): void {
         <button data-t="b">B 英文・遊戲語音</button>
         <button data-t="c">C 中文</button>
         <button data-t="copy">📋 複製</button>
+        <button data-t="min">➖ 縮小去玩</button>
         <button data-t="close">✕</button>
       </div>
       <pre style="white-space:pre-wrap;margin:0;color:#a7f3d0">${escapeHtml([...speechLog, ...extraLog].join('\n') || '（還沒有發音紀錄）')}</pre>`;
@@ -92,7 +128,11 @@ export function maybeShowSpeechDebug(): void {
         () => log('📋 已複製'),
         () => log('📋 複製失敗，請截圖')
       );
-    } else if (t === 'close') panel.remove();
+    } else if (t === 'min') setMinimized(true);
+    else if (t === 'close') {
+      panel.remove();
+      pill.remove();
+    }
   });
 
   window.addEventListener('pet-speech-log', render);
