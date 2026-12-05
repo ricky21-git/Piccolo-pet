@@ -93,14 +93,23 @@ export function beginMicSession(): void {
 }
 
 /** 沒在收音時，把卡在「錄音＋播放」的音訊模式切回一般播放（iPhone 才會從喇叭出聲） */
-function restoreOutputSession(): void {
+/**
+ * 只有卡在「錄音＋播放」時才切回一般播放。
+ * 注意：發音當下切換音訊模式或喚醒 Web Audio 會把 iOS 的語音合成打斷（唸一下就斷掉），所以平常不碰。
+ */
+function fixStuckSession(): void {
   if (micActive) return;
   const session = getAudioSession();
-  if (session && session.type !== 'playback') {
-    const before = session.type;
+  if (session && session.type === 'play-and-record') {
     setAudioSessionType('playback');
-    logSpeech(`🔁 session ${before} → ${session.type}`);
+    logSpeech(`🔁 session play-and-record → ${session.type}`);
   }
+}
+
+/** 麥克風結束後：切回一般播放、解除語音合成暫停，並通知遊戲音效恢復 */
+function restoreOutputSession(): void {
+  if (micActive) return;
+  fixStuckSession();
   if (isSpeechAvailable() && window.speechSynthesis.paused) window.speechSynthesis.resume();
   window.dispatchEvent(new Event(AUDIO_RECOVER_EVENT));
 }
@@ -156,8 +165,9 @@ function doSpeak(text: string, slow: boolean, voice: SpeechSynthesisVoice | null
 export function speakEnglish(text: string, slow = false): void {
   if (!isSpeechAvailable() || !text) return;
   const synth = window.speechSynthesis;
-  // 每次發音前確認沒有卡在錄音模式（也會解除語音合成暫停、喚醒遊戲音效）
-  restoreOutputSession();
+  // 發音前只處理「卡在錄音模式」與「語音合成暫停」，不碰遊戲音效（避免把發音打斷）
+  fixStuckSession();
+  if (synth.paused) synth.resume();
   const voice = getSpeakVoice();
   // Safari 的 bug：cancel() 之後馬上 speak() 常會被吞掉，所以只有正在唸時才取消，並稍等一下再唸
   if (synth.speaking || synth.pending) {

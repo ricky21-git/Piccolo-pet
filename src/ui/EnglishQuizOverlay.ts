@@ -10,6 +10,9 @@ function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
+/** 音效播完再發音的等待時間 */
+const SPEAK_AFTER_SFX_MS = 750;
+
 const MODE_TITLES: Record<EnglishQuestionPayload['mode'], string> = {
   reply: '💬 對方說',
   say: '🎯 情境',
@@ -186,10 +189,11 @@ export class EnglishQuizOverlay {
         <div class="eng-feedback hidden"></div>
       </div>`;
     this.show();
+    // 稍等翻題的點擊音效結束再唸（iOS 上音效和發音同時開始，發音會被切斷）
     if (this.speakText && !this.muted) {
       window.setTimeout(() => {
         if (this.current === p) speakEnglish(this.speakText);
-      }, 250);
+      }, SPEAK_AFTER_SFX_MS);
     }
   }
 
@@ -241,6 +245,12 @@ export class EnglishQuizOverlay {
       });
     }
     fb.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    if (!this.muted) speakEnglish(p.en);
+    // 等答對／答錯音效播完再唸正確句子
+    if (!this.muted) {
+      const question = this.current;
+      window.setTimeout(() => {
+        if (this.current === question && this.root.classList.contains('is-answered')) speakEnglish(p.en);
+      }, SPEAK_AFTER_SFX_MS);
+    }
   }
 }
