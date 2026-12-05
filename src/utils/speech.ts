@@ -65,8 +65,12 @@ export const AUDIO_RECOVER_EVENT = 'pet-audio-recover';
 type AudioSessionType = 'auto' | 'playback' | 'transient' | 'transient-solo' | 'ambient' | 'play-and-record';
 
 /** Safari 16.4+ 的 navigator.audioSession：控制音訊要走「錄音＋播放」還是一般播放 */
+function getAudioSession(): { type: AudioSessionType } | undefined {
+  return (navigator as Navigator & { audioSession?: { type: AudioSessionType } }).audioSession;
+}
+
 function setAudioSessionType(type: AudioSessionType): void {
-  const session = (navigator as Navigator & { audioSession?: { type: AudioSessionType } }).audioSession;
+  const session = getAudioSession();
   if (!session) return;
   try {
     session.type = type;
@@ -75,22 +79,43 @@ function setAudioSessionType(type: AudioSessionType): void {
   }
 }
 
+/** 目前是否有在使用麥克風（跟讀辨識或錄音） */
+let micActive = false;
+let restoreTimers: number[] = [];
+
 /** 開始收音前：讓 Safari 進入錄音＋播放模式 */
 export function beginMicSession(): void {
+  micActive = true;
+  restoreTimers.forEach((id) => window.clearTimeout(id));
+  restoreTimers = [];
   setAudioSessionType('play-and-record');
+  logSpeech(`🎤 mic start session=${getAudioSession()?.type ?? '-'}`);
+}
+
+/** 沒在收音時，把卡在「錄音＋播放」的音訊模式切回一般播放（iPhone 才會從喇叭出聲） */
+function restoreOutputSession(): void {
+  if (micActive) return;
+  const session = getAudioSession();
+  if (session && session.type !== 'playback') {
+    const before = session.type;
+    setAudioSessionType('playback');
+    logSpeech(`🔁 session ${before} → ${session.type}`);
+  }
+  if (isSpeechAvailable() && window.speechSynthesis.paused) window.speechSynthesis.resume();
+  window.dispatchEvent(new Event(AUDIO_RECOVER_EVENT));
 }
 
 /**
  * 收音結束後：Safari 用過麥克風會停在「錄音＋播放」模式（iPhone 聲音改走聽筒、幾乎聽不到），
- * Web Audio 也可能變成 interrupted。切回一般播放模式、解除語音合成暫停，並通知遊戲音效恢復。
+ * Web Audio 也可能變成 interrupted。麥克風真正釋放前切換可能無效，所以當下與稍後各再切一次。
  */
 export function endMicSession(): void {
-  setAudioSessionType('playback');
-  if (isSpeechAvailable()) {
-    stopSpeaking();
-    window.speechSynthesis.resume();
-  }
-  window.dispatchEvent(new Event(AUDIO_RECOVER_EVENT));
+  micActive = false;
+  logSpeech('🎤 mic end');
+  if (isSpeechAvailable()) stopSpeaking();
+  restoreOutputSession();
+  restoreTimers.forEach((id) => window.clearTimeout(id));
+  restoreTimers = [250, 800, 1600].map((ms) => window.setTimeout(restoreOutputSession, ms));
 }
 
 /** 發音事件紀錄（?speechdebug 診斷頁顯示用） */
@@ -122,15 +147,17 @@ function doSpeak(text: string, slow: boolean, voice: SpeechSynthesisVoice | null
   utter.onerror = (e) => logSpeech(`✖ error: ${(e as SpeechSynthesisErrorEvent).error}`);
   currentUtterance = utter;
   synth.speak(utter);
-  logSpeech(`speak() voice=${voice?.name ?? '(系統預設)'} paused=${synth.paused}`);
+  logSpeech(
+    `speak() voice=${voice?.name ?? '(系統預設)'} paused=${synth.paused} session=${getAudioSession()?.type ?? '-'} mic=${micActive}`
+  );
 }
 
 /** 唸出英文句子；slow = 🐢 慢速 */
 export function speakEnglish(text: string, slow = false): void {
   if (!isSpeechAvailable() || !text) return;
   const synth = window.speechSynthesis;
-  // Safari 收音後語音合成可能卡在暫停狀態
-  if (synth.paused) synth.resume();
+  // 每次發音前確認沒有卡在錄音模式（也會解除語音合成暫停、喚醒遊戲音效）
+  restoreOutputSession();
   const voice = getSpeakVoice();
   // Safari 的 bug：cancel() 之後馬上 speak() 常會被吞掉，所以只有正在唸時才取消，並稍等一下再唸
   if (synth.speaking || synth.pending) {
