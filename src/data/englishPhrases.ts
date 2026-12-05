@@ -9,6 +9,8 @@
  * - tip：作答後顯示的小技巧
  */
 
+import { ENGLISH_PHRASES_EXTRA } from './englishPhrasesExtra';
+
 export type EnglishCategory =
   | 'greet'
   | 'cafe'
@@ -19,7 +21,14 @@ export type EnglishCategory =
   | 'work'
   | 'phone'
   | 'health'
-  | 'trouble';
+  | 'trouble'
+  | 'housing'
+  | 'bank'
+  | 'gym'
+  | 'smalltalk'
+  | 'decline'
+  | 'complain'
+  | 'email';
 
 export interface EnglishPhrase {
   id: string;
@@ -31,7 +40,15 @@ export interface EnglishPhrase {
   tip: string;
 }
 
-export const ENGLISH_CATEGORIES: ReadonlyArray<{ id: EnglishCategory; emoji: string; name: string }> = [
+export interface EnglishCategoryConfig {
+  id: EnglishCategory;
+  emoji: string;
+  name: string;
+  /** 進階會話（語氣、用字更講究） */
+  advanced?: boolean;
+}
+
+export const ENGLISH_CATEGORIES: readonly EnglishCategoryConfig[] = [
   { id: 'greet', emoji: '👋', name: '寒暄社交' },
   { id: 'cafe', emoji: '☕', name: '咖啡廳' },
   { id: 'restaurant', emoji: '🍽️', name: '餐廳用餐' },
@@ -41,10 +58,17 @@ export const ENGLISH_CATEGORIES: ReadonlyArray<{ id: EnglishCategory; emoji: str
   { id: 'work', emoji: '💼', name: '職場工作' },
   { id: 'phone', emoji: '📞', name: '電話預約' },
   { id: 'health', emoji: '💊', name: '看醫生' },
-  { id: 'trouble', emoji: '🆘', name: '突發狀況' }
+  { id: 'trouble', emoji: '🆘', name: '突發狀況' },
+  { id: 'housing', emoji: '🏠', name: '租屋生活' },
+  { id: 'bank', emoji: '🏦', name: '銀行郵局' },
+  { id: 'gym', emoji: '🏋️', name: '運動健身' },
+  { id: 'smalltalk', emoji: '💬', name: '閒聊接話', advanced: true },
+  { id: 'decline', emoji: '🙅', name: '委婉拒絕', advanced: true },
+  { id: 'complain', emoji: '😤', name: '抱怨客訴', advanced: true },
+  { id: 'email', emoji: '✉️', name: '商務書信', advanced: true }
 ];
 
-export const ENGLISH_PHRASES: readonly EnglishPhrase[] = [
+const BASE_PHRASES: readonly EnglishPhrase[] = [
   // ==================== 👋 寒暄社交 ====================
   {
     id: 'greet-01',
@@ -1054,6 +1078,9 @@ export const ENGLISH_PHRASES: readonly EnglishPhrase[] = [
     tip: 'police station = 警察局；也可以說 I need to report a theft.（我要報案，東西被偷）。'
   }
 ];
+
+/** 全部題目（基礎 120 題 + 擴充包） */
+export const ENGLISH_PHRASES: readonly EnglishPhrase[] = [...BASE_PHRASES, ...ENGLISH_PHRASES_EXTRA];
 
 export function getEnglishPhrase(id: string): EnglishPhrase | undefined {
   return ENGLISH_PHRASES.find((p) => p.id === id);

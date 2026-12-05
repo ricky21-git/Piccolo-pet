@@ -4,6 +4,7 @@ import type { SoundManager } from '../managers/SoundManager';
 import { BOOK_TOPIC_MIN } from '../scenes/EnglishScene';
 import type { EnglishFeedbackPayload, EnglishQuestionPayload, EnglishStartPayload, EnglishUiPayload } from '../scenes/EnglishScene';
 import { speakEnglish, stopSpeaking } from '../utils/speech';
+import { bindShadowing, SHADOW_PASS_SCORE } from './shadowing';
 
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -31,6 +32,8 @@ export class EnglishQuizOverlay {
   private current: EnglishQuestionPayload | null = null;
   /** 這一題要唸的句子（🔊 按鈕用） */
   private speakText = '';
+  /** 停止目前題目的跟讀收音 */
+  private stopShadow: (() => void) | null = null;
 
   constructor(
     private readonly petManager: PetManager,
@@ -77,7 +80,13 @@ export class EnglishQuizOverlay {
     this.root.scrollTop = 0;
   }
 
+  private clearShadow(): void {
+    this.stopShadow?.();
+    this.stopShadow = null;
+  }
+
   private hide(): void {
+    this.clearShadow();
     stopSpeaking();
     this.current = null;
     this.root.classList.add('hidden');
@@ -86,12 +95,31 @@ export class EnglishQuizOverlay {
 
   private renderStart(p: EnglishStartPayload): void {
     this.root.classList.remove('is-answered');
-    const chips = p.categories
-      .map(
-        (c) =>
-          `<button type="button" class="eng-topic" data-eng="topic" data-topic="${c.id}">${c.emoji} ${escapeHtml(c.name)}</button>`
-      )
-      .join('');
+    const chip = (c: EnglishStartPayload['categories'][number]): string => {
+      const prog = p.progress[c.id];
+      let stat = '<span class="eng-topic-stat">還沒練過</span>';
+      let level = '';
+      if (prog && prog.answered > 0) {
+        const pct = Math.round((prog.correct / prog.answered) * 100);
+        level = pct >= 80 ? 'is-good' : pct >= 50 ? 'is-mid' : 'is-weak';
+        stat = `<span class="eng-topic-stat">答對 ${pct}%・${prog.answered} 題</span>
+          <span class="eng-topic-bar"><span style="width:${pct}%"></span></span>`;
+      }
+      return `<button type="button" class="eng-topic ${level}" data-eng="topic" data-topic="${c.id}">
+          <span>${c.emoji} ${escapeHtml(c.name)}</span>${stat}
+        </button>`;
+    };
+    const basic = p.categories.filter((c) => !c.advanced).map(chip).join('');
+    const advanced = p.categories.filter((c) => c.advanced).map(chip).join('');
+    const totals = Object.values(p.progress).reduce(
+      (acc, v) => ({ answered: acc.answered + v.answered, correct: acc.correct + v.correct }),
+      { answered: 0, correct: 0 }
+    );
+    const overall = totals.answered > 0 ? `${Math.round((totals.correct / totals.answered) * 100)}%` : '—';
+    const streakText =
+      p.streak.count > 0
+        ? `🔥 連續 ${p.streak.count} 天${p.streak.studiedToday ? '' : '（今天還沒學）'}`
+        : '🔥 今天開始連續學習吧';
     const review =
       p.reviewCount > 0
         ? `<button type="button" class="eng-topic eng-topic-review" data-eng="topic" data-topic="review">📕 錯題複習（${p.reviewCount} 題）</button>`
@@ -106,11 +134,20 @@ export class EnglishQuizOverlay {
     this.root.innerHTML = `
       <div class="eng-card">
         <div class="eng-title">🗣️ 選一個情境開始練習</div>
-        <div class="eng-sub">一局 10 題・答對 +10、連續答對加分、聽力題 +2</div>
+        <div class="eng-stats">
+          <span>${streakText}</span>
+          <span>🏅 最佳 ${p.streak.best} 天</span>
+          <span>✅ 總答對率 ${overall}（${totals.answered} 題）</span>
+          <span>📕 錯題 ${p.reviewCount}・📒 收藏 ${p.bookCount}</span>
+        </div>
+        <div class="eng-sub">一局 10 題・答對 +10、連續答對加分、聽力題 +2、跟讀達標 +3</div>
         <button type="button" class="eng-topic eng-topic-mix" data-eng="topic" data-topic="mix">🎲 綜合（含錯題複習）</button>
         ${review}
         ${book}
-        <div class="eng-topic-grid">${chips}</div>
+        <div class="eng-group-title">🌱 基礎情境</div>
+        <div class="eng-topic-grid">${basic}</div>
+        <div class="eng-group-title">🚀 進階會話</div>
+        <div class="eng-topic-grid">${advanced}</div>
         <div class="eng-note">${speechNote}</div>
         <button type="button" class="eng-exit" data-eng="exit">↩ 回房間</button>
       </div>`;
@@ -118,6 +155,7 @@ export class EnglishQuizOverlay {
   }
 
   private renderQuestion(p: EnglishQuestionPayload): void {
+    this.clearShadow();
     this.current = p;
     this.speakText = p.speakText ?? '';
     this.root.classList.remove('is-answered');
@@ -192,8 +230,16 @@ export class EnglishQuizOverlay {
       </div>
       <div class="eng-answer-zh">${escapeHtml(p.zh)}</div>
       <div class="eng-tip">💡 ${escapeHtml(p.tip)}</div>
+      <div class="eng-shadow"></div>
       <button type="button" class="eng-next" data-eng="next">${p.isLast ? '看結果 🏁' : '下一題 ▶'}</button>`;
     fb.classList.remove('hidden');
+    const shadowEl = fb.querySelector<HTMLElement>('.eng-shadow');
+    if (shadowEl) {
+      this.clearShadow();
+      this.stopShadow = bindShadowing(shadowEl, p.en, (r) => {
+        if (r.score >= SHADOW_PASS_SCORE) this.game.events.emit('english-shadow', r.score);
+      });
+    }
     fb.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     if (!this.muted) speakEnglish(p.en);
   }

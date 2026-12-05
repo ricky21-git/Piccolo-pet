@@ -9,6 +9,7 @@ import {
   ENGLISH_PHRASES,
   getEnglishPhrase,
   type EnglishCategory,
+  type EnglishCategoryConfig,
   type EnglishPhrase
 } from '../data/englishPhrases';
 import { isSpeechAvailable, stopSpeaking } from '../utils/speech';
@@ -22,6 +23,8 @@ const LISTEN_BONUS = 2;
 const STREAK_STEP = 2;
 const STREAK_MAX_BONUS = 10;
 const PERFECT_BONUS = 20;
+/** 跟讀達標（每題一次）加分 */
+const SHADOW_BONUS = 3;
 
 const PET_X = GAME_WIDTH - 62;
 const PET_Y = 430;
@@ -37,10 +40,13 @@ export const BOOK_TOPIC_MIN = 3;
 
 export interface EnglishStartPayload {
   type: 'start';
-  categories: ReadonlyArray<{ id: EnglishCategory; emoji: string; name: string }>;
+  categories: readonly EnglishCategoryConfig[];
   reviewCount: number;
   bookCount: number;
   speech: boolean;
+  /** 各主題作答統計 */
+  progress: Record<string, { answered: number; correct: number }>;
+  streak: { count: number; best: number; studiedToday: boolean };
 }
 
 export interface EnglishQuestionPayload {
@@ -97,6 +103,8 @@ export class EnglishScene extends Phaser.Scene {
   private correctCount = 0;
   private streak = 0;
   private answered = false;
+  /** 這一題是否已經拿過跟讀加分 */
+  private shadowRewarded = false;
   private topicLabel = '';
   private over = false;
 
@@ -133,6 +141,7 @@ export class EnglishScene extends Phaser.Scene {
     this.game.events.on('english-start', this.handleStart, this);
     this.game.events.on('english-answer', this.handleAnswer, this);
     this.game.events.on('english-next', this.handleNext, this);
+    this.game.events.on('english-shadow', this.handleShadow, this);
     this.game.events.on('minigame-replay', this.handleReplay, this);
     this.game.events.on('minigame-exit', this.handleExit, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
@@ -141,6 +150,7 @@ export class EnglishScene extends Phaser.Scene {
       this.game.events.off('english-start', this.handleStart, this);
       this.game.events.off('english-answer', this.handleAnswer, this);
       this.game.events.off('english-next', this.handleNext, this);
+      this.game.events.off('english-shadow', this.handleShadow, this);
       this.game.events.off('minigame-replay', this.handleReplay, this);
       this.game.events.off('minigame-exit', this.handleExit, this);
     });
@@ -150,6 +160,8 @@ export class EnglishScene extends Phaser.Scene {
       categories: ENGLISH_CATEGORIES,
       reviewCount: this.petManager.getEnglishReview().length,
       bookCount: this.petManager.getPhraseBook().length,
+      progress: this.petManager.getEnglishProgress(),
+      streak: this.petManager.getEnglishStreak(),
       speech: isSpeechAvailable()
     });
   }
@@ -224,6 +236,7 @@ export class EnglishScene extends Phaser.Scene {
     const q = this.questions[this.index];
     if (!q) return;
     this.answered = false;
+    this.shadowRewarded = false;
     this.setPetIdle();
     this.emitHud();
     this.emitUi({
@@ -277,6 +290,17 @@ export class EnglishScene extends Phaser.Scene {
       ask: q.phrase.ask,
       isLast: this.index >= this.questions.length - 1
     });
+  }
+
+  /** 作答後跟讀達標：每題加分一次，狗狗開心跳 */
+  private handleShadow(): void {
+    if (!this.answered || this.over || this.shadowRewarded) return;
+    this.shadowRewarded = true;
+    this.score += SHADOW_BONUS;
+    this.soundManager?.playHappy();
+    this.cheer();
+    showSceneFloatingText(this, PET_X - 10, PET_Y - 120, `🎤 +${SHADOW_BONUS}`, 'coin');
+    this.emitHud();
   }
 
   private handleNext(): void {

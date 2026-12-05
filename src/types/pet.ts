@@ -111,14 +111,17 @@ export interface DailyTasksState {
   petCount: number;
   /** 外出散步次數（目標 1 次） */
   walkCount: number;
+  /** 學英文次數（打開今日英文小卡或回答英文會話題目，目標 1 次） */
+  englishCount: number;
   claimedFeed: boolean;
   claimedPet: boolean;
   claimedWalk: boolean;
-  /** 三項全完成額外領取 +30 金幣 */
+  claimedEnglish: boolean;
+  /** 四項全完成額外領取全勤獎勵 */
   claimedAllBonus: boolean;
 }
 
-export type DailyTaskKey = 'feed' | 'pet' | 'walk' | 'all';
+export type DailyTaskKey = 'feed' | 'pet' | 'walk' | 'english' | 'all';
 
 /** 商店分類頁籤 */
 export type ShopCategory = 'food' | 'care' | 'legendary' | 'bed' | 'room' | 'outfit';
@@ -292,10 +295,28 @@ export interface PetState {
   dailyPhrase: DailyPhraseState;
   /** 📒 片語收藏本：打開過的每日一句題目 ID（依收集順序） */
   phraseBook: string[];
+  /** 🗣️ 英文會話各主題作答統計（key = 題庫分類 ID） */
+  englishProgress: Record<string, EnglishTopicProgress>;
+  /** 🔥 連續學英文天數 */
+  englishStreak: EnglishStreak;
   /** 🗣️ 英文會話錯題本：答錯的題目 ID（答對後移除），出題時優先複習 */
   englishReview: string[];
   /** 📔 狗狗日記：自動記錄的回憶（舊 → 新，最多保留 DIARY_MAX_ENTRIES 則） */
   diary: DiaryEntry[];
+}
+
+/** 英文會話單一主題的作答統計 */
+export interface EnglishTopicProgress {
+  answered: number;
+  correct: number;
+}
+
+/** 連續學英文天數（打開今日英文或玩英文會話都算） */
+export interface EnglishStreak {
+  count: number;
+  best: number;
+  /** 最後學習日期 (YYYY-MM-DD) */
+  lastDate: string;
 }
 
 /** 今日英文小卡狀態（跨日自動重抽） */

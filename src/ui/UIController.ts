@@ -1,6 +1,7 @@
 import type Phaser from 'phaser';
 import {
   BED_PRICES,
+  DAILY_ALL_BONUS,
   ROBOT_MAX_CHARGES,
   ROBOT_RECHARGE_COST,
   SHOP_PRICES,
@@ -1901,8 +1902,9 @@ export class UIController {
     setRow('task-prog-feed', 'btn-claim-feed', t.feedCount, 1, t.claimedFeed, '領 15 🪙');
     setRow('task-prog-pet', 'btn-claim-pet', t.petCount, 3, t.claimedPet, '領 15 🪙');
     setRow('task-prog-walk', 'btn-claim-walk', t.walkCount, 1, t.claimedWalk, '領 15 🪙');
+    setRow('task-prog-english', 'btn-claim-english', t.englishCount, 1, t.claimedEnglish, '領 15 🪙');
 
-    const allDone = t.feedCount >= 1 && t.petCount >= 3 && t.walkCount >= 1;
+    const allDone = t.feedCount >= 1 && t.petCount >= 3 && t.walkCount >= 1 && t.englishCount >= 1;
     const allBtn = document.getElementById('btn-claim-all');
     if (allBtn) {
       allBtn.classList.remove('is-owned', 'is-disabled');
@@ -1910,9 +1912,9 @@ export class UIController {
         allBtn.textContent = '已領取 ✓';
         allBtn.classList.add('is-owned');
       } else if (allDone) {
-        allBtn.textContent = '領 30 🪙';
+        allBtn.textContent = `領 ${DAILY_ALL_BONUS} 🪙`;
       } else {
-        allBtn.textContent = '全勤 30 🪙';
+        allBtn.textContent = `全勤 ${DAILY_ALL_BONUS} 🪙`;
         allBtn.classList.add('is-disabled');
       }
     }

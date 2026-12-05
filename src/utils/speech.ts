@@ -55,3 +55,261 @@ export function speakEnglish(text: string, slow = false): void {
 export function stopSpeaking(): void {
   if (isSpeechAvailable()) window.speechSynthesis.cancel();
 }
+
+// ==================== 🎤 跟讀：語音辨識與比對 ====================
+
+interface RecognitionAlternative {
+  transcript: string;
+}
+interface RecognitionResultEvent {
+  results: ArrayLike<ArrayLike<RecognitionAlternative>>;
+}
+interface RecognitionErrorEvent {
+  error: string;
+}
+interface Recognition {
+  lang: string;
+  /** Chrome 的本機（離線）辨識；不支援的瀏覽器沒有這個屬性 */
+  processLocally?: boolean;
+  interimResults: boolean;
+  maxAlternatives: number;
+  continuous: boolean;
+  onresult: ((e: RecognitionResultEvent) => void) | null;
+  onerror: ((e: RecognitionErrorEvent) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+interface OnDeviceOptions {
+  langs: string[];
+  processLocally: boolean;
+}
+type RecognitionCtor = (new () => Recognition) & {
+  available?: (options: OnDeviceOptions) => Promise<string>;
+  install?: (options: OnDeviceOptions) => Promise<boolean>;
+};
+
+/** 離線英文辨識狀態：available 已可用、downloadable 可下載、downloading 下載中、unavailable 不支援 */
+export type OnDeviceStatus = 'available' | 'downloadable' | 'downloading' | 'unavailable';
+
+const ON_DEVICE_OPTIONS: OnDeviceOptions = { langs: ['en-US'], processLocally: true };
+
+function getRecognitionCtor(): RecognitionCtor | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+export function isRecognitionAvailable(): boolean {
+  return getRecognitionCtor() !== null;
+}
+
+/** 查詢本機（離線）英文辨識是否可用；只有新版 Chrome 支援 */
+export async function getOnDeviceStatus(): Promise<OnDeviceStatus> {
+  const Ctor = getRecognitionCtor();
+  if (!Ctor?.available) return 'unavailable';
+  try {
+    const status = await Ctor.available(ON_DEVICE_OPTIONS);
+    return status === 'available' || status === 'downloadable' || status === 'downloading' ? status : 'unavailable';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+/** 下載離線英文辨識模型（需要在使用者點擊時呼叫）；成功回傳 true */
+export async function installOnDevice(): Promise<boolean> {
+  const Ctor = getRecognitionCtor();
+  if (!Ctor?.install) return false;
+  try {
+    return await Ctor.install(ON_DEVICE_OPTIONS);
+  } catch {
+    return false;
+  }
+}
+
+export interface ListenHandlers {
+  /** 辨識結果（可能有多個候選） */
+  onResult: (transcripts: string[]) => void;
+  /** 錯誤代碼：not-allowed / no-speech / network / audio-capture / unsupported … */
+  onError: (code: string) => void;
+  onEnd: () => void;
+}
+
+/** 開始聽一句英文；local = 使用本機離線辨識。回傳停止函式 */
+export function listenEnglish(handlers: ListenHandlers, local = false): () => void {
+  const Ctor = getRecognitionCtor();
+  if (!Ctor) {
+    handlers.onError('unsupported');
+    handlers.onEnd();
+    return () => {};
+  }
+  stopSpeaking();
+  const rec = new Ctor();
+  rec.lang = 'en-US';
+  rec.interimResults = false;
+  rec.maxAlternatives = 4;
+  rec.continuous = false;
+  if (local) rec.processLocally = true;
+  let gotResult = false;
+  rec.onresult = (e) => {
+    gotResult = true;
+    const first = e.results[0];
+    const list: string[] = [];
+    if (first) for (let i = 0; i < first.length; i++) list.push(first[i].transcript);
+    handlers.onResult(list);
+  };
+  let errored = false;
+  rec.onerror = (e) => {
+    errored = true;
+    handlers.onError(e.error);
+  };
+  rec.onend = () => {
+    if (!gotResult && !errored) handlers.onError('no-speech');
+    handlers.onEnd();
+  };
+  try {
+    rec.start();
+  } catch {
+    handlers.onError('busy');
+    handlers.onEnd();
+  }
+  return () => {
+    try {
+      rec.abort();
+    } catch {
+      /* 已經結束 */
+    }
+  };
+}
+
+const CONTRACTIONS: Record<string, string> = {
+  "i'm": 'i am',
+  "you're": 'you are',
+  "we're": 'we are',
+  "they're": 'they are',
+  "he's": 'he is',
+  "she's": 'she is',
+  "it's": 'it is',
+  "that's": 'that is',
+  "there's": 'there is',
+  "what's": 'what is',
+  "how's": 'how is',
+  "where's": 'where is',
+  "here's": 'here is',
+  "let's": 'let us',
+  "i'll": 'i will',
+  "you'll": 'you will',
+  "we'll": 'we will',
+  "it'll": 'it will',
+  "i'd": 'i would',
+  "you'd": 'you would',
+  "we'd": 'we would',
+  "i've": 'i have',
+  "you've": 'you have',
+  "we've": 'we have',
+  "can't": 'can not',
+  "cannot": 'can not',
+  "won't": 'will not',
+  "don't": 'do not',
+  "doesn't": 'does not',
+  "didn't": 'did not',
+  "isn't": 'is not',
+  "aren't": 'are not',
+  "wasn't": 'was not',
+  "haven't": 'have not',
+  "hasn't": 'has not',
+  "wouldn't": 'would not',
+  "couldn't": 'could not',
+  "shouldn't": 'should not',
+  "everything's": 'everything is',
+  // 辨識結果有時會省略撇號（只收不會和一般單字撞名的）
+  im: 'i am',
+  youre: 'you are',
+  theyre: 'they are',
+  thats: 'that is',
+  theres: 'there is',
+  whats: 'what is',
+  ive: 'i have',
+  dont: 'do not',
+  doesnt: 'does not',
+  didnt: 'did not',
+  isnt: 'is not',
+  arent: 'are not',
+  wasnt: 'was not',
+  havent: 'have not',
+  cant: 'can not',
+  couldnt: 'could not',
+  wouldnt: 'would not',
+  shouldnt: 'should not',
+  'ok': 'okay',
+  'wi-fi': 'wifi'
+};
+
+/** 拆成比對用的單字：小寫、去標點、展開縮寫 */
+export function tokenizeEnglish(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/[^a-z0-9'\- ]+/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .flatMap((w) => (CONTRACTIONS[w] ?? w.replace(/^'+|'+$/g, '')).split(' '))
+    .map((w) => w.replace(/-/g, ''))
+    .filter(Boolean);
+}
+
+export interface ShadowScore {
+  /** 0 ~ 100 */
+  score: number;
+  /** 原句的單字（顯示用，保留原本大小寫與標點） */
+  words: Array<{ text: string; hit: boolean }>;
+  heard: string;
+}
+
+/**
+ * 以「最長共同子序列」比對單字：命中字數 ÷ 原句字數，多唸的字小幅扣分。
+ * 多個辨識候選取分數最高的。
+ */
+export function scoreShadowing(target: string, transcripts: string[]): ShadowScore {
+  const displayWords = target.split(/\s+/).filter(Boolean);
+  // 每個顯示用單字對應到幾個比對 token（縮寫會展開成 2 個）
+  const groups = displayWords.map((w) => tokenizeEnglish(w));
+  const targetTokens = groups.flat();
+  let best: ShadowScore = { score: 0, words: displayWords.map((text) => ({ text, hit: false })), heard: transcripts[0] ?? '' };
+  for (const heard of transcripts) {
+    const said = tokenizeEnglish(heard);
+    const n = targetTokens.length;
+    const m = said.length;
+    if (n === 0) continue;
+    const dp: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        dp[i][j] = targetTokens[i] === said[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    const hitToken = new Array<boolean>(n).fill(false);
+    for (let i = 0, j = 0; i < n && j < m; ) {
+      if (targetTokens[i] === said[j]) {
+        hitToken[i] = true;
+        i++;
+        j++;
+      } else if (dp[i + 1][j] >= dp[i][j + 1]) i++;
+      else j++;
+    }
+    const hits = dp[0][0];
+    const extra = Math.max(0, m - hits);
+    const score = Math.max(0, Math.round((hits / n) * 100 - Math.min(15, extra * 3)));
+    if (score >= best.score) {
+      let k = 0;
+      const words = displayWords.map((text, idx) => {
+        const len = groups[idx].length;
+        const hit = len === 0 ? true : hitToken.slice(k, k + len).every(Boolean);
+        k += len;
+        return { text, hit };
+      });
+      best = { score, words, heard };
+    }
+  }
+  return best;
+}

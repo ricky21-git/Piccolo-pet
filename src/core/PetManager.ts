@@ -96,6 +96,8 @@ export const DIARY_MAX_ENTRIES = 300;
 const COMPANION_MILESTONES = [3, 7, 14, 30, 50, 100, 200, 365, 500, 730, 1000];
 /** 打開今日英文小卡的獎勵 */
 export const DAILY_PHRASE_REWARD = { coins: 5, happiness: 3 };
+/** 今日 4 項任務全完成的全勤獎勵 */
+export const DAILY_ALL_BONUS = 40;
 
 /** 全部才藝熟練度歸零（新存檔 / 舊存檔補齊新才藝欄位用） */
 function createEmptySkills(): PetSkills {
@@ -164,9 +166,11 @@ export class PetManager {
       feedCount: 0,
       petCount: 0,
       walkCount: 0,
+      englishCount: 0,
       claimedFeed: false,
       claimedPet: false,
       claimedWalk: false,
+      claimedEnglish: false,
       claimedAllBonus: false
     };
   }
@@ -284,6 +288,15 @@ export class PetManager {
   /** 記錄單題作答：答錯放進錯題本（最多 60 題），答對就從錯題本移除並累計答對數 */
   recordEnglishAnswer(phraseId: string, correct: boolean): void {
     if (!Array.isArray(this.state.englishReview)) this.state.englishReview = [];
+    const phrase = getEnglishPhrase(phraseId);
+    if (phrase) {
+      if (!this.state.englishProgress) this.state.englishProgress = {};
+      const prog = this.state.englishProgress[phrase.cat] ?? { answered: 0, correct: 0 };
+      prog.answered += 1;
+      if (correct) prog.correct += 1;
+      this.state.englishProgress[phrase.cat] = prog;
+    }
+    this.touchEnglishDay();
     const list = this.state.englishReview.filter((id) => id !== phraseId);
     if (correct) {
       this.state.stats.englishCorrect += 1;
@@ -293,6 +306,53 @@ export class PetManager {
     }
     this.state.englishReview = list;
     void this.save();
+    this.notify();
+  }
+
+  /** 今天有學英文：累計今日任務並更新連續學習天數 */
+  private touchEnglishDay(): void {
+    this.ensureDailyTasksCurrent();
+    this.state.dailyTasks.englishCount += 1;
+    const today = this.getTodayKey();
+    const streak = this.state.englishStreak ?? { count: 0, best: 0, lastDate: '' };
+    if (streak.lastDate !== today) {
+      const yesterday = new Date();
+      yesterday.setDate(yesterday.getDate() - 1);
+      streak.count = streak.lastDate === this.getTodayKey(yesterday) ? streak.count + 1 : 1;
+      streak.best = Math.max(streak.best, streak.count);
+      streak.lastDate = today;
+      if ([7, 30, 100, 365].includes(streak.count)) {
+        this.addDiary('🔥', `連續學英文 ${streak.count} 天了！`, `english-streak-${streak.count}-${today}`);
+      }
+    }
+    this.state.englishStreak = streak;
+  }
+
+  /** 連續學英文天數（昨天之前就斷掉的話顯示 0） */
+  getEnglishStreak(): { count: number; best: number; studiedToday: boolean } {
+    const s = this.state.englishStreak ?? { count: 0, best: 0, lastDate: '' };
+    const today = this.getTodayKey();
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const alive = s.lastDate === today || s.lastDate === this.getTodayKey(yesterday);
+    return { count: alive ? s.count : 0, best: s.best, studiedToday: s.lastDate === today };
+  }
+
+  /** 各主題作答統計 */
+  getEnglishProgress(): Record<string, { answered: number; correct: number }> {
+    return Object.fromEntries(Object.entries(this.state.englishProgress ?? {}).map(([k, v]) => [k, { ...v }]));
+  }
+
+  private sanitizeEnglishProgress(raw: unknown): Record<string, { answered: number; correct: number }> {
+    if (!raw || typeof raw !== 'object') return {};
+    const out: Record<string, { answered: number; correct: number }> = {};
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (!v || typeof v !== 'object') continue;
+      const answered = Math.max(0, Math.floor(Number((v as { answered?: unknown }).answered) || 0));
+      const correct = Math.min(answered, Math.max(0, Math.floor(Number((v as { correct?: unknown }).correct) || 0)));
+      out[k] = { answered, correct };
+    }
+    return out;
   }
 
   // ==================== 📜 今日英文小卡 ====================
@@ -323,6 +383,7 @@ export class PetManager {
     const phrase = this.getTodayPhrase();
     if (this.state.dailyPhrase.claimed) return { success: false, message: '', phrase };
     this.state.dailyPhrase.claimed = true;
+    this.touchEnglishDay();
     if (!Array.isArray(this.state.phraseBook)) this.state.phraseBook = [];
     const isNew = !this.state.phraseBook.includes(phrase.id);
     if (isNew) this.state.phraseBook.push(phrase.id);
@@ -450,6 +511,8 @@ export class PetManager {
       redEnvelopeYear: 0,
       fireworksWatchYear: 0,
       englishReview: [],
+      englishProgress: {},
+      englishStreak: { count: 0, best: 0, lastDate: '' },
       dailyPhrase: { date: '', id: '', claimed: false },
       phraseBook: [],
       diary: []
@@ -653,6 +716,15 @@ export class PetManager {
         phraseBook: Array.isArray(raw.phraseBook)
           ? Array.from(new Set(raw.phraseBook.filter((id): id is string => typeof id === 'string' && !!getEnglishPhrase(id))))
           : [],
+        englishProgress: this.sanitizeEnglishProgress(raw.englishProgress),
+        englishStreak:
+          raw.englishStreak && typeof raw.englishStreak.lastDate === 'string'
+            ? {
+                count: Math.max(0, Math.floor(Number(raw.englishStreak.count) || 0)),
+                best: Math.max(0, Math.floor(Number(raw.englishStreak.best) || 0)),
+                lastDate: raw.englishStreak.lastDate
+              }
+            : { count: 0, best: 0, lastDate: '' },
         englishReview: Array.isArray(raw.englishReview)
           ? raw.englishReview.filter((id): id is string => typeof id === 'string' && !!getEnglishPhrase(id))
           : [],
@@ -1139,6 +1211,10 @@ export class PetManager {
       dogGiftCounts: { ...this.state.dogGiftCounts },
       englishReview: [...(this.state.englishReview ?? [])],
       dailyPhrase: { ...this.state.dailyPhrase },
+      englishProgress: Object.fromEntries(
+        Object.entries(this.state.englishProgress ?? {}).map(([k, v]) => [k, { ...v }])
+      ),
+      englishStreak: { ...this.state.englishStreak },
       phraseBook: [...(this.state.phraseBook ?? [])],
       diary: this.getDiary()
     };
@@ -1152,11 +1228,18 @@ export class PetManager {
     if (t.feedCount >= 1 && !t.claimedFeed) count++;
     if (t.petCount >= 3 && !t.claimedPet) count++;
     if (t.walkCount >= 1 && !t.claimedWalk) count++;
-    if (t.feedCount >= 1 && t.petCount >= 3 && t.walkCount >= 1 && !t.claimedAllBonus) count++;
+    if (t.englishCount >= 1 && !t.claimedEnglish) count++;
+    if (this.isAllDailyTasksDone() && !t.claimedAllBonus) count++;
     return count;
   }
 
-  /** 📜 領取今日小目標獎勵（單項 +15 金幣，全部完成額外 +30 金幣） */
+  /** 今日 4 項小目標是否都完成了（不論是否領獎） */
+  isAllDailyTasksDone(): boolean {
+    const t = this.state.dailyTasks;
+    return t.feedCount >= 1 && t.petCount >= 3 && t.walkCount >= 1 && t.englishCount >= 1;
+  }
+
+  /** 📜 領取今日小目標獎勵（單項 +15 金幣，全部完成額外 +DAILY_ALL_BONUS 金幣） */
   claimDailyTask(key: DailyTaskKey): ActionResult {
     this.ensureDailyTasksCurrent();
     const t = this.state.dailyTasks;
@@ -1176,20 +1259,27 @@ export class PetManager {
       if (t.walkCount < 1) return { success: false, message: '還沒帶狗狗「外出散步 1 次」喔！' };
       t.claimedWalk = true;
       this.state.coins += 15;
+    } else if (key === 'english') {
+      if (t.claimedEnglish) return { success: false, message: '這項任務獎勵已經領過囉！' };
+      if (t.englishCount < 1) {
+        return { success: false, message: '還沒「學英文 1 次」喔！打開今日英文小卡或玩一局英文會話都可以' };
+      }
+      t.claimedEnglish = true;
+      this.state.coins += 15;
     } else {
       if (t.claimedAllBonus) return { success: false, message: '今日全勤大獎已經領過囉！' };
-      if (t.feedCount < 1 || t.petCount < 3 || t.walkCount < 1) {
-        return { success: false, message: '請先完成全部 3 項今日任務！' };
+      if (!this.isAllDailyTasksDone()) {
+        return { success: false, message: '請先完成全部 4 項今日任務！' };
       }
       t.claimedAllBonus = true;
-      this.state.coins += 30;
+      this.state.coins += DAILY_ALL_BONUS;
       void this.save();
       this.notify();
       return {
         success: true,
-        bonusCoins: 30,
-        floatingTexts: [{ text: '+30 🪙', tone: 'coin' }],
-        message: '🎉 今日任務全達成！領取全勤額外獎勵 +30 🪙！'
+        bonusCoins: DAILY_ALL_BONUS,
+        floatingTexts: [{ text: `+${DAILY_ALL_BONUS} 🪙`, tone: 'coin' }],
+        message: `🎉 今日任務全達成！領取全勤額外獎勵 +${DAILY_ALL_BONUS} 🪙！`
       };
     }
 

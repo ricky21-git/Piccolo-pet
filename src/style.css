@@ -2991,11 +2991,11 @@ body {
 
 .eng-quiz {
   position: absolute;
-  top: 84px;
+  top: 100px;
   left: 12px;
   right: 12px;
   max-width: 400px;
-  max-height: calc(100% - 96px);
+  max-height: calc(100% - 110px);
   margin: 0 auto;
   overflow-y: auto;
   z-index: 19;
@@ -3411,4 +3411,200 @@ body {
   background: #e3e7ff;
   border-color: #3949ab;
   box-shadow: 0 2px 0 #3949ab;
+}
+
+.eng-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 8px;
+  padding: 7px 9px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #4e342e;
+  background: #fdf0d5;
+  border: 2px solid #e0cba3;
+  border-radius: 6px;
+}
+
+.eng-group-title {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 900;
+  color: #6d4c41;
+}
+
+.eng-topic-grid .eng-topic {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  text-align: left;
+}
+
+.eng-topic-stat {
+  font-size: 10px;
+  font-weight: 700;
+  color: #8d6e63;
+}
+
+.eng-topic-bar {
+  display: block;
+  width: 100%;
+  height: 4px;
+  background: #e8d9bb;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.eng-topic-bar span {
+  display: block;
+  height: 100%;
+  background: #8d6e63;
+}
+
+.eng-topic.is-good .eng-topic-bar span {
+  background: #16a34a;
+}
+
+.eng-topic.is-mid .eng-topic-bar span {
+  background: #eab308;
+}
+
+.eng-topic.is-weak {
+  border-color: #dc2626;
+}
+
+.eng-topic.is-weak .eng-topic-bar span {
+  background: #dc2626;
+}
+
+/* 🎤 跟讀 */
+.eng-shadow {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.eng-shadow-btn {
+  padding: 8px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 900;
+  color: #fff;
+  background: #e11d48;
+  border: 2px solid #1f1411;
+  border-radius: 7px;
+  box-shadow: 0 3px 0 #1f1411;
+  cursor: pointer;
+}
+
+.eng-shadow-btn:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.eng-shadow-btn.is-listening {
+  background: #be123c;
+  animation: eng-shadow-pulse 1s ease-in-out infinite;
+}
+
+@keyframes eng-shadow-pulse {
+  0%,
+  100% {
+    box-shadow: 0 3px 0 #1f1411, 0 0 0 0 rgba(225, 29, 72, 0.5);
+  }
+  50% {
+    box-shadow: 0 3px 0 #1f1411, 0 0 0 6px rgba(225, 29, 72, 0);
+  }
+}
+
+.eng-shadow-result {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 9px;
+  background: #fff;
+  border: 2px solid #fecdd3;
+  border-radius: 6px;
+}
+
+.eng-shadow-score {
+  font-size: 13px;
+  font-weight: 900;
+  color: #b45309;
+}
+
+.eng-shadow-score.is-pass {
+  color: #15803d;
+}
+
+.eng-shadow-words {
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.eng-shadow-words .is-hit {
+  color: #15803d;
+}
+
+.eng-shadow-words .is-miss {
+  color: #a8a29e;
+  text-decoration: underline dotted;
+}
+
+.eng-shadow-heard,
+.eng-shadow-hint,
+.eng-shadow-note {
+  font-size: 11px;
+  color: #78716c;
+  line-height: 1.4;
+}
+
+/* 🎙️ 錄音自己聽 / 下載離線辨識 */
+.eng-record-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.eng-record-btn {
+  flex: 1;
+  min-width: 90px;
+  padding: 6px 8px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  color: #3e2723;
+  background: #fdf0d5;
+  border: 2px solid #3e2723;
+  border-radius: 6px;
+  box-shadow: 0 2px 0 #3e2723;
+  cursor: pointer;
+}
+
+.eng-record-btn:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.eng-record-btn:disabled,
+.eng-shadow-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.eng-record-btn.is-listening {
+  color: #fff;
+  background: #be123c;
+  animation: eng-shadow-pulse 1s ease-in-out infinite;
+}
+
+.eng-install-btn {
+  margin-top: 4px;
+  width: 100%;
+  background: #dbeafe;
+  border-color: #1d4ed8;
+  box-shadow: 0 2px 0 #1d4ed8;
 }
