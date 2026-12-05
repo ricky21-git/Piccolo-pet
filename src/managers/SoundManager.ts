@@ -1,5 +1,5 @@
 import type { BedType } from '../types/pet';
-import { logSpeech } from '../utils/speech';
+import { isSpeechActive, logSpeech } from '../utils/speech';
 
 /** 音效分音軌類型（各音軌獨立冷卻，避免連點洗版同時不互擋不同語意音效） */
 type SoundChannel =
@@ -264,7 +264,8 @@ export class SoundManager {
 
   /** 檢查目前是否允許發聲（未靜音且頁面在前景） */
   private canPlay(): boolean {
-    return !this.isMuted && this.isPageVisible;
+    // 英文發音中不播遊戲音效（iPhone Safari 會被音效打斷發音）
+    return !this.isMuted && this.isPageVisible && !isSpeechActive();
   }
 
   /** 分音軌防連點冷卻檢查，通過時自動記錄時間戳 */

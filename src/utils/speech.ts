@@ -54,17 +54,31 @@ if (isSpeechAvailable()) {
   window.speechSynthesis.addEventListener?.('voiceschanged', () => {
     cachedVoice = undefined;
   });
-  // iOS 規定第一次發音必須在使用者手勢當下：第一次點擊時先唸一個無聲的空白「解鎖」，之後延遲播放的句子才會有聲音
+  // iOS 規定第一次發音必須在使用者點擊當下，之後延遲的自動發音才會有聲音。
+  // 空白 ' ' 會被 Safari 直接略過、等於沒解鎖，所以唸一個音量 0 的短字；
+  // 每次點擊都試，直到真的收到 start（解鎖成功）為止。
+  let speechUnlocked = false;
   const unlock = () => {
+    if (speechUnlocked) {
+      window.removeEventListener('pointerdown', unlock, true);
+      return;
+    }
+    if (window.speechSynthesis.speaking || window.speechSynthesis.pending) return;
     try {
-      const u = new SpeechSynthesisUtterance(' ');
+      const u = new SpeechSynthesisUtterance('a');
+      u.lang = 'en-US';
       u.volume = 0;
+      u.rate = 2;
+      u.onstart = () => {
+        speechUnlocked = true;
+        logSpeech('🔓 語音已解鎖');
+      };
       window.speechSynthesis.speak(u);
     } catch {
       /* 忽略 */
     }
   };
-  if (!SPEECH_LEGACY) window.addEventListener('pointerdown', unlock, { once: true, capture: true });
+  if (!SPEECH_LEGACY) window.addEventListener('pointerdown', unlock, true);
 }
 
 // ==================== Safari 麥克風後的音訊恢復 ====================
@@ -91,110 +105,34 @@ function setAudioSessionType(type: AudioSessionType): void {
 
 /** 目前是否有在使用麥克風（跟讀辨識或錄音） */
 let micActive = false;
-/** iOS 這個頁面是否用過麥克風（用過之後 Safari 的語音合成需要先「喚醒」才有聲音） */
-let iosMicUsed = false;
-
-// ==================== Safari 用過麥克風後的喚醒 ====================
-// Safari 用過麥克風後，沒有影音在播放時會停用音訊，語音合成只「有在唸」卻沒聲音。
-// iPhone 實測：先用 <audio> 播一小段靜音檔讓 Safari 重新啟用播放，再發音就有聲音。
-
-let primer: HTMLAudioElement | null = null;
-let primerUrl = '';
-
-/** 0.5 秒 8kHz 8-bit 單聲道的靜音 WAV（data URL） */
-function silentWavUrl(): string {
-  if (primerUrl) return primerUrl;
-  const samples = 4000;
-  const buf = new Uint8Array(44 + samples);
-  const view = new DataView(buf.buffer);
-  const str = (o: number, t: string) => [...t].forEach((c, i) => view.setUint8(o + i, c.charCodeAt(0)));
-  str(0, 'RIFF');
-  view.setUint32(4, 36 + samples, true);
-  str(8, 'WAVE');
-  str(12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, 8000, true);
-  view.setUint32(28, 8000, true);
-  view.setUint16(32, 1, true);
-  view.setUint16(34, 8, true);
-  str(36, 'data');
-  view.setUint32(40, samples, true);
-  buf.fill(128, 44);
-  let bin = '';
-  buf.forEach((b) => (bin += String.fromCharCode(b)));
-  primerUrl = `data:audio/wav;base64,${btoa(bin)}`;
-  return primerUrl;
-}
-
-/**
- * 播放靜音檔讓 Safari 保持「有影音在播放」：loop = true 時持續循環到 releaseAudio()。
- * 同一個 <audio> 在點擊當下播過一次後，之後延遲播放也允許。
- */
-function primeAudio(loop = false): Promise<boolean> {
-  try {
-    if (!primer) {
-      primer = new Audio(silentWavUrl());
-      primer.preload = 'auto';
-    }
-    primer.loop = loop;
-    if (primer.paused) primer.currentTime = 0;
-    return primer.play().then(
-      () => true,
-      (err) => {
-        logSpeech(`🔈 喚醒失敗 ${(err as Error).name}`);
-        return false;
-      }
-    );
-  } catch {
-    return Promise.resolve(false);
-  }
-}
-
-let releaseTimer = 0;
-
-/** 發音結束：停止循環的靜音檔 */
-function releaseAudio(): void {
-  window.clearTimeout(releaseTimer);
-  releaseTimer = 0;
-  if (primer && !primer.paused) {
-    primer.loop = false;
-    primer.pause();
-  }
-}
-
 /** 依句子長度估計唸完的時間（iOS 的 onend 不一定會觸發，作為保險） */
 function estimateSpeakMs(text: string, slow: boolean): number {
   const words = text.split(/\s+/).filter(Boolean).length;
   return Math.max(2500, (words * 420) / (slow ? 0.65 : 0.95)) + 1500;
 }
 
-if (isIOS && !SPEECH_LEGACY) {
-  // 第一次點擊當下播放一次靜音檔「解鎖」，之後自動發音時才能播放
-  // 用過麥克風後，每次點擊當下都再喚醒一次
-  // 按「跟讀／錄音」那一下不播：影音播放會干擾 Safari 收音
-  let unlocked = false;
-  window.addEventListener(
-    'pointerdown',
-    (e) => {
-      if (micActive) return;
-      const target = e.target as HTMLElement | null;
-      if (target?.closest?.('[data-sh="listen"], [data-sh="record"]')) return;
-      if (unlocked && !iosMicUsed) return;
-      unlocked = true;
-      if (primer && !primer.paused) return; // 正在發音中，不要打斷循環
-      void primeAudio();
-    },
-    { capture: true }
-  );
+/**
+ * 英文發音中（依預估時間；onend 會提早清除）。
+ * 這段期間 SoundManager 不播遊戲音效：iPhone Safari 一有 Web Audio 音效（例如背景狗狗叫）就會把發音打斷。
+ */
+let speechActiveUntil = 0;
+let releaseTimer = 0;
+
+export function isSpeechActive(): boolean {
+  return Date.now() < speechActiveUntil;
 }
+
+function releaseAudio(): void {
+  window.clearTimeout(releaseTimer);
+  releaseTimer = 0;
+  speechActiveUntil = 0;
+}
+
 let restoreTimers: number[] = [];
 
 /** 開始收音前：讓 Safari 進入錄音＋播放模式 */
 export function beginMicSession(): void {
   micActive = true;
-  if (isIOS) iosMicUsed = true;
   restoreTimers.forEach((id) => window.clearTimeout(id));
   restoreTimers = [];
   // 不主動切換音訊模式：iPhone 實測強制切成 play-and-record / playback 後，發音會「有在唸但沒聲音」
@@ -268,26 +206,23 @@ function doSpeak(text: string, slow: boolean, voice: SpeechSynthesisVoice | null
     logSpeech('■ end');
     if (currentUtterance === utter) {
       currentUtterance = null;
-      if (isIOS) releaseAudio();
+      releaseAudio();
     }
   };
   utter.onerror = (e) => {
     logSpeech(`✖ error: ${(e as SpeechSynthesisErrorEvent).error}`);
-    if (currentUtterance === utter && isIOS) releaseAudio();
+    if (currentUtterance === utter) releaseAudio();
   };
-  if (isIOS) {
-    window.clearTimeout(releaseTimer);
-    releaseTimer = window.setTimeout(releaseAudio, estimateSpeakMs(text, slow));
-  }
+  const ms = estimateSpeakMs(text, slow);
+  speechActiveUntil = Date.now() + ms;
+  window.clearTimeout(releaseTimer);
+  releaseTimer = window.setTimeout(releaseAudio, ms);
   currentUtterance = utter;
   synth.speak(utter);
   logSpeech(
     `speak() voice=${voice?.name ?? '(系統預設)'} paused=${synth.paused} session=${getAudioSession()?.type ?? '-'} mic=${micActive}`
   );
 }
-
-/** 每次發音／停止都會遞增，等待喚醒期間被停止或換句時就不再唸舊句子 */
-let speakSeq = 0;
 
 /** 唸出英文句子；slow = 🐢 慢速 */
 export function speakEnglish(text: string, slow = false): void {
@@ -301,18 +236,7 @@ export function speakEnglish(text: string, slow = false): void {
   fixStuckSession();
   if (synth.paused) synth.resume();
   const voice = getSpeakVoice();
-  // iPhone Safari：先用 <audio> 播一小段靜音檔喚醒播放，稍等再唸
-  // （實測：循環播放靜音檔時語音合成完全不會開始，所以只播一次）
-  const seq = ++speakSeq;
-  if (isIOS && !micActive) {
-    void primeAudio(false).then((ok) => {
-      if (ok) logSpeech('🔈 已喚醒播放');
-      window.setTimeout(() => {
-        if (seq === speakSeq) speakNow(synth, text, slow, voice);
-      }, 250);
-    });
-    return;
-  }
+  // 直接唸，不要先等任何東西：按 🔊 時才算在「使用者點擊當下」，iPhone Safari 才肯出聲
   speakNow(synth, text, slow, voice);
 }
 
@@ -351,8 +275,7 @@ export function stopSpeaking(): void {
     if (isSpeechAvailable()) window.speechSynthesis.cancel();
     return;
   }
-  speakSeq++;
-  if (isIOS) releaseAudio();
+  releaseAudio();
   if (!isSpeechAvailable()) return;
   const synth = window.speechSynthesis;
   if (synth.speaking || synth.pending) synth.cancel();
