@@ -1,5 +1,5 @@
 import type { BedType } from '../types/pet';
-import { AUDIO_RECOVER_EVENT } from '../utils/speech';
+import { logSpeech } from '../utils/speech';
 
 /** 音效分音軌類型（各音軌獨立冷卻，避免連點洗版同時不互擋不同語意音效） */
 type SoundChannel =
@@ -216,10 +216,11 @@ export class SoundManager {
         (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
+      const created = this.ctx;
+      created.addEventListener?.('statechange', () => logSpeech(`🎵 遊戲音效 ${created.state as string}`));
       this.decodePendingSamples(this.ctx);
     }
 
-    // Safari 用過麥克風後狀態會變成 'interrupted'（不是 suspended），也要恢復
     if (this.needsResume(this.ctx) && this.isPageVisible && !this.isMuted) {
       void this.ctx.resume().catch(() => {
         // 尚未有使用者手勢時忽略錯誤
@@ -229,27 +230,14 @@ export class SoundManager {
     return this.ctx;
   }
 
-  /** 不是 running（suspended，或 Safari 的 interrupted）且沒被關閉，就需要 resume */
+  /**
+   * 只有 suspended 才主動 resume。
+   * 不要恢復 Safari 的 'interrupted'：iPhone 唸英文（語音合成）時 Safari 會中斷遊戲音效，
+   * 這時 resume 會把英文發音擠掉（唸 1~2 秒就沒聲音）；中斷結束後 Safari 會自己恢復。
+   */
   private needsResume(ctx: AudioContext): boolean {
-    const state = ctx.state as string;
-    return state !== 'running' && state !== 'closed';
+    return ctx.state === 'suspended';
   }
-
-  /** 麥克風用完後（跟讀、錄音）恢復音效輸出 */
-  private recoverAfterMic = (): void => {
-    if (!this.ctx || this.isMuted || !this.isPageVisible) return;
-    if (this.needsResume(this.ctx)) void this.ctx.resume().catch(() => {});
-    // 再播一個極短靜音 buffer，讓 Safari 重新接上喇叭輸出
-    try {
-      const buffer = this.ctx.createBuffer(1, 1, 22050);
-      const source = this.ctx.createBufferSource();
-      source.buffer = buffer;
-      source.connect(this.ctx.destination);
-      source.start(0);
-    } catch {
-      /* 忽略 */
-    }
-  };
 
   /** 取得共用白噪音緩衝區（預先建立一次，重複用於喉音、咀嚼酥脆感與打呼氣息） */
   private ensureNoiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -294,7 +282,6 @@ export class SoundManager {
   bindAutoUnlock(): void {
     if (this.unlockBound || typeof window === 'undefined') return;
     this.unlockBound = true;
-    window.addEventListener(AUDIO_RECOVER_EVENT, this.recoverAfterMic);
 
     const unlock = () => {
       const ctx = this.ensureContext();
