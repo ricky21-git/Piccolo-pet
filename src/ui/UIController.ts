@@ -22,6 +22,7 @@ import type {
   SkillId
 } from '../types/pet';
 import { SKILL_IDS } from '../types/pet';
+import { DiaryController } from './DiaryController';
 import type { OutdoorEventPayload } from '../scenes/OutdoorScene';
 import type { RunHudPayload } from '../scenes/RunScene';
 import {
@@ -155,6 +156,7 @@ export class UIController {
   /** 上次畫面更新時已達成的獎章（null = 尚未初始化，開遊戲時不跳通知） */
   private knownAchievedBadges: Set<string> | null = null;
   private badgesSignature = '';
+  private diary!: DiaryController;
   private settingsModal = document.getElementById('settings-modal')!;
   private settingsBackdrop = document.getElementById('settings-backdrop')!;
   private settingsCloseBtn = document.getElementById('btn-settings-close')!;
@@ -313,6 +315,7 @@ export class UIController {
     this.bindDailyTasksAndSettings();
     this.bindCodexModal();
     this.bindBadgesModal();
+    this.diary = new DiaryController(petManager, soundManager, game, (msg) => this.showToast(msg));
     this.setupInstallBanner();
 
     this.petManager.subscribe((state, mood) => {
@@ -364,6 +367,7 @@ export class UIController {
         this.codexModal.classList.add('hidden');
         this.badgesModal.classList.add('hidden');
         this.wardrobeModal.classList.add('hidden');
+        this.diary.close();
       }
     });
 
@@ -825,6 +829,7 @@ export class UIController {
         this.codexModal.classList.add('hidden');
         this.badgesModal.classList.add('hidden');
         this.wardrobeModal.classList.add('hidden');
+        this.diary.close();
 
         const perk = info ? RUN_PERK_INFO[getRunBuddyTrait(info.buddyId).perk] : null;
         this.runHintEl.textContent =

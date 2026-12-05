@@ -224,7 +224,7 @@ export interface PetState {
   currentRoom: RoomThemeId;
   /** 已解鎖的房間主題清單（必含 'living'） */
   unlockedRooms: RoomThemeId[];
-  /** 3 項才藝熟練度 (0 ~ 100) */
+  /** 各項才藝熟練度 (0 ~ 100) */
   skills: PetSkills;
   /** 是否因離線超過 6 小時進入孤單焦慮狀態 */
   isLonely: boolean;
@@ -288,6 +288,30 @@ export interface PetState {
   redEnvelopeYear: number;
   /** 已領跨年煙火獎勵的年份（0 = 還沒領過） */
   fireworksWatchYear: number;
+  /** 📔 狗狗日記：自動記錄的回憶（舊 → 新，最多保留 DIARY_MAX_ENTRIES 則） */
+  diary: DiaryEntry[];
+}
+
+/** 狗狗日記的一則回憶 */
+export interface DiaryEntry {
+  /** 發生時間戳記 (ms) */
+  at: number;
+  /** 日期 (YYYY-MM-DD)，日記依日期分組 */
+  date: string;
+  icon: string;
+  text: string;
+  /** 只該記一次的事件（例如「第一次看到雪」）用來避免重複記錄 */
+  key?: string;
+}
+
+/** 📸 相簿裡的一張照片（另存在獨立的 IndexedDB 儲存區，不放進存檔碼） */
+export interface AlbumPhoto {
+  id: string;
+  at: number;
+  /** 縮小後的 JPEG data URL */
+  dataUrl: string;
+  /** 拍照當下狗狗的狀態描述，例如「客廳・櫻花」 */
+  caption: string;
 }
 
 /** 終身累計統計：獎章牆用，只增不減 */

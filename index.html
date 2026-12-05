@@ -92,6 +92,7 @@
             🏅 獎章 <span id="badges-mini-count" class="codex-mini-count">0/33</span
             ><span id="badge-dot" class="task-dot hidden"></span>
           </button>
+          <button id="btn-diary" class="tasks-mini-btn" type="button" title="狗狗日記與相簿">📔 日記</button>
         </div>
 
         <div class="stats-grid">
@@ -988,6 +989,49 @@
             </div>
           </div>
           <div id="badges-list" class="shop-list codex-list"></div>
+        </div>
+      </div>
+
+      <!-- 狗狗日記與相簿彈窗：自動記錄的回憶 + 房間拍照 -->
+      <div id="diary-modal" class="shop-modal hidden" role="dialog" aria-modal="true" aria-label="狗狗日記">
+        <div class="shop-backdrop" id="diary-backdrop"></div>
+        <div class="shop-panel codex-panel">
+          <div class="shop-header">
+            <span class="shop-title">📔 狗狗日記</span>
+            <button id="btn-diary-close" class="shop-close-btn" type="button" aria-label="關閉狗狗日記">
+              ✕
+            </button>
+          </div>
+          <div class="diary-tabs" role="tablist">
+            <button id="diary-tab-diary" class="diary-tab is-active" type="button" role="tab" data-diary-tab="diary">
+              📔 回憶
+            </button>
+            <button id="diary-tab-album" class="diary-tab" type="button" role="tab" data-diary-tab="album">
+              📸 相簿 <span id="album-count">0/30</span>
+            </button>
+          </div>
+          <div id="diary-view">
+            <div id="diary-list" class="diary-list"></div>
+          </div>
+          <div id="album-view" class="hidden">
+            <button id="btn-take-photo" class="shop-buy-btn album-take-btn" type="button">📸 幫狗狗拍一張</button>
+            <div class="album-hint">拍下目前房間的畫面，最多保存 30 張（照片只存在這台裝置，不會包含在存檔碼裡）</div>
+            <div id="album-grid" class="album-grid"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 相簿照片檢視 -->
+      <div id="photo-viewer" class="shop-modal hidden" role="dialog" aria-modal="true" aria-label="照片">
+        <div class="shop-backdrop" id="photo-viewer-backdrop"></div>
+        <div class="shop-panel photo-viewer-panel">
+          <img id="photo-viewer-img" class="photo-viewer-img" alt="狗狗照片" />
+          <div id="photo-viewer-caption" class="photo-viewer-caption"></div>
+          <div class="photo-viewer-actions">
+            <a id="photo-viewer-download" class="shop-buy-btn" download="piccolo.jpg">⬇️ 下載</a>
+            <button id="photo-viewer-delete" class="shop-buy-btn photo-delete-btn" type="button">🗑️ 刪除</button>
+            <button id="photo-viewer-close" class="shop-buy-btn" type="button">關閉</button>
+          </div>
         </div>
       </div>
 

@@ -24,6 +24,8 @@ import type {
   BadgeStatus
 } from '../types/pet';
 import { SKILL_IDS, SKILL_NAMES } from '../types/pet';
+import type { DiaryEntry } from '../types/pet';
+import { ENCOUNTER_CONFIGS } from '../data/encounters';
 import { BADGE_CONFIGS, getBadgeConfig } from '../data/badges';
 import {
   DOG_GIFTS,
@@ -86,6 +88,11 @@ const FETCH_REWARDS: Record<FetchToyId, { happiness: number; coins: number }> = 
   golden: { happiness: 10, coins: 5 }
 };
 const CHRISTMAS_GIFT_HAPPINESS = 15;
+
+/** 📔 日記最多保留幾則（超過時丟掉最舊的） */
+export const DIARY_MAX_ENTRIES = 300;
+/** 陪伴天數里程碑：當天（或錯過後 3 天內）打開遊戲會寫進日記 */
+const COMPANION_MILESTONES = [3, 7, 14, 30, 50, 100, 200, 365, 500, 730, 1000];
 
 /** 全部才藝熟練度歸零（新存檔 / 舊存檔補齊新才藝欄位用） */
 function createEmptySkills(): PetSkills {
@@ -216,6 +223,57 @@ export class PetManager {
     stats.loginStreak = stats.lastLoginDate === this.getTodayKey(yesterday) ? stats.loginStreak + 1 : 1;
     stats.bestLoginStreak = Math.max(stats.bestLoginStreak, stats.loginStreak);
     stats.lastLoginDate = today;
+
+    const days = this.getCompanionDays();
+    const milestone = [...COMPANION_MILESTONES].reverse().find((m) => m <= days);
+    if (milestone && days - milestone <= 3) {
+      this.addDiary('🎂', `我們已經一起度過 ${milestone} 天了！`, `companion-${milestone}`);
+    }
+    if ([7, 30, 100].includes(stats.loginStreak)) {
+      this.addDiary('🔥', `連續 ${stats.loginStreak} 天都有來看狗狗！`, `streak-${stats.loginStreak}-${today}`);
+    }
+  }
+
+  // ==================== 📔 狗狗日記 ====================
+
+  /** 寫一則日記；帶 key 的事件只會記一次。呼叫端自己負責 save()/notify() */
+  private addDiary(icon: string, text: string, key?: string): void {
+    if (!Array.isArray(this.state.diary)) this.state.diary = [];
+    if (key && this.state.diary.some((e) => e.key === key)) return;
+    const entry: DiaryEntry = { at: Date.now(), date: this.getTodayKey(), icon, text };
+    if (key) entry.key = key;
+    this.state.diary.push(entry);
+    if (this.state.diary.length > DIARY_MAX_ENTRIES) {
+      this.state.diary.splice(0, this.state.diary.length - DIARY_MAX_ENTRIES);
+    }
+  }
+
+  private sanitizeDiary(raw: unknown): DiaryEntry[] {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter(
+        (e): e is DiaryEntry =>
+          !!e &&
+          typeof e === 'object' &&
+          typeof (e as DiaryEntry).at === 'number' &&
+          typeof (e as DiaryEntry).date === 'string' &&
+          typeof (e as DiaryEntry).icon === 'string' &&
+          typeof (e as DiaryEntry).text === 'string'
+      )
+      .map((e) => ({ at: e.at, date: e.date, icon: e.icon, text: e.text, ...(typeof e.key === 'string' ? { key: e.key } : {}) }))
+      .slice(-DIARY_MAX_ENTRIES);
+  }
+
+  /** 日記內容（舊 → 新） */
+  getDiary(): DiaryEntry[] {
+    return (this.state.diary ?? []).map((e) => ({ ...e }));
+  }
+
+  /** 📸 拍照後在日記記一筆（每天只記第一張，避免連拍洗版） */
+  recordPhotoTaken(caption: string): void {
+    this.addDiary('📸', `幫狗狗拍了一張照片（${caption}）`, `photo-${this.getTodayKey()}`);
+    void this.save();
+    this.notify();
   }
 
   /** 確保今日任務若已跨日則自動重置 */
@@ -305,7 +363,8 @@ export class PetManager {
       dogGiftCounts: {},
       weatherWatchDate: '',
       redEnvelopeYear: 0,
-      fireworksWatchYear: 0
+      fireworksWatchYear: 0,
+      diary: []
     };
   }
 
@@ -495,8 +554,12 @@ export class PetManager {
               ? String((raw as { snowWatchDate?: unknown }).snowWatchDate)
               : '',
         redEnvelopeYear: typeof raw.redEnvelopeYear === 'number' ? raw.redEnvelopeYear : 0,
-        fireworksWatchYear: typeof raw.fireworksWatchYear === 'number' ? raw.fireworksWatchYear : 0
+        fireworksWatchYear: typeof raw.fireworksWatchYear === 'number' ? raw.fireworksWatchYear : 0,
+        diary: this.sanitizeDiary(raw.diary)
       };
+      if (this.state.diary.length === 0) {
+        this.addDiary('📔', `開始寫狗狗日記囉！今天是我們陪伴的第 ${this.getCompanionDays()} 天`);
+      }
 
       this.ensureDailyTasksCurrent();
 
@@ -506,6 +569,7 @@ export class PetManager {
       this.state.poopCount = this.state.poops.length;
     } else {
       this.state = this.createDefaultState();
+      this.addDiary('🐾', '今天是我們第一天見面！請多多指教', 'first-meet');
       this.touchLoginStreak();
     }
 
@@ -760,6 +824,8 @@ export class PetManager {
       return false;
     }
     this.state.seenEncounters.push(encounterId);
+    const enc = ENCOUNTER_CONFIGS.find((e) => e.id === encounterId);
+    if (enc) this.addDiary('🌳', `散步時第一次遇見了「${enc.name}」`, `encounter-${encounterId}`);
     void this.save();
     this.notify();
     return true;
@@ -835,7 +901,10 @@ export class PetManager {
     this.state.runBuddyCounts[summary.buddyId] = buddyRunCount;
 
     const isNewRecord = summary.distance > (this.state.bestRunDistance ?? 0);
-    if (isNewRecord) this.state.bestRunDistance = summary.distance;
+    if (isNewRecord) {
+      this.state.bestRunDistance = summary.distance;
+      if (summary.distance >= 100) this.addDiary('🏃', `一起跑步跑出新紀錄 ${summary.distance} 公尺！`);
+    }
 
     this.state.lastWalkAt = Date.now();
     void this.save();
@@ -895,6 +964,7 @@ export class PetManager {
     this.state.coins -= outfit.price;
     if (!Array.isArray(this.state.unlockedOutfits)) this.state.unlockedOutfits = ['none'];
     this.state.unlockedOutfits.push(id);
+    this.addDiary('👔', `買了新衣服「${outfit.name}」，穿起來好好看`, `outfit-${id}`);
     void this.save();
     this.notify();
     return { success: true, message: `🛍️ 買到「${outfit.name}」！已放進衣櫃` };
@@ -965,7 +1035,8 @@ export class PetManager {
       stats: { ...this.state.stats, hotspotsFound: [...this.state.stats.hotspotsFound] },
       claimedBadges: [...this.state.claimedBadges],
       foundDogGifts: [...this.state.foundDogGifts],
-      dogGiftCounts: { ...this.state.dogGiftCounts }
+      dogGiftCounts: { ...this.state.dogGiftCounts },
+      diary: this.getDiary()
     };
   }
 
@@ -1145,6 +1216,9 @@ export class PetManager {
     this.state.hunger = this.clamp(this.state.hunger - 5);
     this.state.happiness = this.clamp(this.state.happiness + 5);
     this.state.skills[skillId] = Math.min(100, before + skillGain);
+    if (before < 100 && this.state.skills[skillId] >= 100) {
+      this.addDiary('🎓', `學會了新才藝「${SKILL_NAMES[skillId]}」！`, `skill-${skillId}`);
+    }
     void this.save();
     this.notify();
 
@@ -1194,6 +1268,7 @@ export class PetManager {
     const firstTime = !this.state.hasNightBadge;
     this.state.hasNightBadge = true;
     this.state.happiness = this.clamp(this.state.happiness + 6);
+    if (firstTime) this.addDiary('🌙', '深夜裡陪你一起熬夜，拿到了熬夜陪伴獎章', 'night-badge');
     void this.save();
     this.notify();
     return {
@@ -1255,6 +1330,7 @@ export class PetManager {
     this.state.coins += CHRISTMAS_GIFT_COINS;
     this.state.inventory.luckyBox += 1;
     this.state.happiness = this.clamp(this.state.happiness + CHRISTMAS_GIFT_HAPPINESS);
+    this.addDiary('🎁', new Date().getDate() === 24 ? '平安夜一起拆了聖誕禮物' : '聖誕節快樂！一起拆了聖誕禮物');
     void this.save();
     this.notify();
     const isEve = new Date().getDate() === 24;
@@ -1383,6 +1459,7 @@ export class PetManager {
     if (isNew) this.state.foundDogGifts.push(gift.id);
     this.state.dogGiftCounts[gift.id] = (this.state.dogGiftCounts[gift.id] ?? 0) + 1;
     this.state.stats.giftsReceived += 1;
+    if (isNew) this.addDiary(gift.icon, `狗狗第一次送我「${gift.name}」`, `gift-${gift.id}`);
 
     const floatingTexts: NonNullable<ActionResult['floatingTexts']> = [];
     const { coins, happiness, luckyBox } = gift.reward;
@@ -1455,6 +1532,13 @@ export class PetManager {
       return { success: false, message: '' };
     }
     this.state.weatherWatchDate = this.getTodayKey();
+    const weather = WEATHERS[kind];
+    const firstKey = `weather-first-${kind}`;
+    if (this.state.diary.some((e) => e.key === firstKey)) {
+      this.addDiary(weather.emoji, `今天窗外${weather.name === '櫻花' ? '飄著櫻花' : weather.name}，一起趴在窗邊看`);
+    } else {
+      this.addDiary(weather.emoji, `第一次一起看到窗外${weather.name === '櫻花' ? '飄櫻花' : weather.name}！`, firstKey);
+    }
     const { coins, happiness } = WEATHER_WATCH_REWARD;
     this.state.coins += coins;
     this.state.happiness = this.clamp(this.state.happiness + happiness);
@@ -1481,6 +1565,7 @@ export class PetManager {
   claimRedEnvelope(): ActionResult {
     if (!this.canClaimRedEnvelope()) return { success: false, message: '' };
     this.state.redEnvelopeYear = getNewYearKey();
+    this.addDiary('🧧', '新年快樂！狗狗叼來了新年紅包');
     const { coins, happiness } = RED_ENVELOPE_REWARD;
     this.state.coins += coins;
     this.state.happiness = this.clamp(this.state.happiness + happiness);
@@ -1507,6 +1592,7 @@ export class PetManager {
       return { success: false, message: '' };
     }
     this.state.fireworksWatchYear = getNewYearKey();
+    this.addDiary('🎆', '跨年夜一起看了煙火');
     const { coins, happiness } = FIREWORKS_WATCH_REWARD;
     this.state.coins += coins;
     this.state.happiness = this.clamp(this.state.happiness + happiness);
@@ -1564,6 +1650,7 @@ export class PetManager {
       return { success: false, message: `還差一點！${config.description}（${status.progress} / ${status.target}）` };
     }
     this.state.claimedBadges.push(badgeId);
+    this.addDiary('🏅', `獲得獎章「${config.icon} ${config.name}」`);
     this.state.coins += config.reward;
     void this.save();
     this.notify();
@@ -1694,6 +1781,7 @@ export class PetManager {
 
     this.state.coins -= room.price;
     this.state.unlockedRooms = [...this.state.unlockedRooms, roomId];
+    this.addDiary(room.emoji, `搬進了新房間「${room.name}」`, `room-${roomId}`);
     this.state.currentRoom = roomId;
     void this.save();
     this.notify();
@@ -1742,15 +1830,16 @@ export class PetManager {
     this.state.coins -= price;
     this.state.unlockedBeds.push(bedType);
     this.state.currentBed = bedType;
-    void this.save();
-    this.notify();
-
     const nameMap: Record<BedType, string> = {
       cardboard: '瓦楞紙箱小窩',
       cushion: '加厚絨毛骨頭軟墊',
       woodhouse: '經典紅頂木頭狗屋',
       castle: '皇家黃金狗城堡'
     };
+    this.addDiary('🏠', `換上了新的小窩「${nameMap[bedType]}」`, `bed-${bedType}`);
+    void this.save();
+    this.notify();
+
     return {
       success: true,
       isNewPurchase: true,
@@ -2187,7 +2276,10 @@ export class PetManager {
     if (!this.state.miniGameBest) this.state.miniGameBest = {};
     const prevBest = this.state.miniGameBest[gameId] ?? 0;
     const isNewRecord = safeScore > prevBest;
-    if (isNewRecord) this.state.miniGameBest[gameId] = safeScore;
+    if (isNewRecord) {
+      this.state.miniGameBest[gameId] = safeScore;
+      if (prevBest > 0) this.addDiary('🎮', `「${config.title}」刷新紀錄 ${safeScore} 分！`);
+    }
 
     void this.save();
     this.notify();
