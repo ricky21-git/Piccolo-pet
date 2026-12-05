@@ -73,6 +73,29 @@ export function maybeShowSpeechDebug(): void {
     log(`${label} speak() voice=${voice?.name ?? '(系統預設)'}`);
   };
 
+  /** 實驗：用 <audio> 播一小段靜音，讓 Safari 重新啟用一般播放的音訊工作階段，再唸英文 */
+  const primeThenSpeak = (label: string, setPlayback: boolean) => {
+    const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+    if (setPlayback && session) {
+      try {
+        session.type = 'playback';
+      } catch {
+        /* 不支援就略過 */
+      }
+    }
+    if (synth && (synth.speaking || synth.pending)) synth.cancel();
+    const audio = new Audio(silentWavUrl());
+    audio.volume = 1;
+    log(`${label} 靜音檔 play() session=${session?.type ?? '-'}`);
+    audio.play().then(
+      () => {
+        log(`${label} 靜音檔播放中`);
+        window.setTimeout(() => test(label, `Hello! This is test ${label}.`, 'en-US', null), 300);
+      },
+      (err) => log(`${label} 靜音檔失敗 ${(err as Error).name}`)
+    );
+  };
+
   const extraLog: string[] = [];
   const log = (line: string) => {
     extraLog.push(`${new Date().toLocaleTimeString()} ${line}`);
@@ -108,6 +131,8 @@ export function maybeShowSpeechDebug(): void {
         <button data-t="a">A 英文・系統預設</button>
         <button data-t="b">B 英文・遊戲語音</button>
         <button data-t="c">C 中文</button>
+        <button data-t="d">D 先播靜音檔再唸</button>
+        <button data-t="e">E 切 playback＋靜音檔再唸</button>
         <button data-t="copy">📋 複製</button>
         <button data-t="min">➖ 縮小去玩</button>
         <button data-t="close">✕</button>
@@ -123,6 +148,7 @@ export function maybeShowSpeechDebug(): void {
     if (t === 'a') test('A', 'Hello! This is test A.', 'en-US', null);
     else if (t === 'b') test('B', 'Hello! This is test B.', 'en-US', getSpeakVoice());
     else if (t === 'c') test('C', '你好，這是中文測試。', 'zh-TW', null);
+    else if (t === 'd' || t === 'e') primeThenSpeak(t.toUpperCase(), t === 'e');
     else if (t === 'copy') {
       const text = `${info()}\n---\n${[...speechLog, ...extraLog].join('\n')}`;
       void navigator.clipboard?.writeText(text).then(
@@ -143,4 +169,32 @@ export function maybeShowSpeechDebug(): void {
 
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+let silentUrl = '';
+/** 產生 0.5 秒 8kHz 8-bit 單聲道的靜音 WAV（data URL） */
+function silentWavUrl(): string {
+  if (silentUrl) return silentUrl;
+  const samples = 4000;
+  const buf = new Uint8Array(44 + samples);
+  const view = new DataView(buf.buffer);
+  const str = (o: number, t: string) => [...t].forEach((c, i) => view.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF');
+  view.setUint32(4, 36 + samples, true);
+  str(8, 'WAVE');
+  str(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, 8000, true);
+  view.setUint32(28, 8000, true);
+  view.setUint16(32, 1, true);
+  view.setUint16(34, 8, true);
+  str(36, 'data');
+  view.setUint32(40, samples, true);
+  buf.fill(128, 44);
+  let bin = '';
+  buf.forEach((b) => (bin += String.fromCharCode(b)));
+  silentUrl = `data:audio/wav;base64,${btoa(bin)}`;
+  return silentUrl;
 }
