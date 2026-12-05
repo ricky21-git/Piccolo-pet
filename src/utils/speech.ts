@@ -118,14 +118,18 @@ function silentWavUrl(): string {
   return primerUrl;
 }
 
-/** 播一小段靜音檔喚醒 Safari 的播放；同一個 <audio> 在點擊當下播過一次後，之後延遲播放也允許 */
-function primeAudio(): Promise<boolean> {
+/**
+ * 播放靜音檔讓 Safari 保持「有影音在播放」：loop = true 時持續循環到 releaseAudio()。
+ * 同一個 <audio> 在點擊當下播過一次後，之後延遲播放也允許。
+ */
+function primeAudio(loop = false): Promise<boolean> {
   try {
     if (!primer) {
       primer = new Audio(silentWavUrl());
       primer.preload = 'auto';
     }
-    primer.currentTime = 0;
+    primer.loop = loop;
+    if (primer.paused) primer.currentTime = 0;
     return primer.play().then(
       () => true,
       (err) => {
@@ -138,15 +142,38 @@ function primeAudio(): Promise<boolean> {
   }
 }
 
+let releaseTimer = 0;
+
+/** 發音結束：停止循環的靜音檔 */
+function releaseAudio(): void {
+  window.clearTimeout(releaseTimer);
+  releaseTimer = 0;
+  if (primer && !primer.paused) {
+    primer.loop = false;
+    primer.pause();
+  }
+}
+
+/** 依句子長度估計唸完的時間（iOS 的 onend 不一定會觸發，作為保險） */
+function estimateSpeakMs(text: string, slow: boolean): number {
+  const words = text.split(/\s+/).filter(Boolean).length;
+  return Math.max(2500, (words * 420) / (slow ? 0.65 : 0.95)) + 1500;
+}
+
 if (isIOS) {
-  // 用過麥克風後，每次點擊當下先喚醒一次（作答、翻題後的自動發音才會有聲音）
-  // 按「跟讀／錄音」那一下不喚醒：影音播放會干擾 Safari 收音
+  // 第一次點擊當下播放一次靜音檔「解鎖」，之後自動發音時才能播放
+  // 用過麥克風後，每次點擊當下都再喚醒一次
+  // 按「跟讀／錄音」那一下不播：影音播放會干擾 Safari 收音
+  let unlocked = false;
   window.addEventListener(
     'pointerdown',
     (e) => {
-      if (!iosMicUsed || micActive) return;
+      if (micActive) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest?.('[data-sh="listen"], [data-sh="record"]')) return;
+      if (unlocked && !iosMicUsed) return;
+      unlocked = true;
+      if (primer && !primer.paused) return; // 正在發音中，不要打斷循環
       void primeAudio();
     },
     { capture: true }
@@ -225,9 +252,19 @@ function doSpeak(text: string, slow: boolean, voice: SpeechSynthesisVoice | null
   utter.onstart = () => logSpeech(`▶ start「${text.slice(0, 24)}」`);
   utter.onend = () => {
     logSpeech('■ end');
-    if (currentUtterance === utter) currentUtterance = null;
+    if (currentUtterance === utter) {
+      currentUtterance = null;
+      if (isIOS) releaseAudio();
+    }
   };
-  utter.onerror = (e) => logSpeech(`✖ error: ${(e as SpeechSynthesisErrorEvent).error}`);
+  utter.onerror = (e) => {
+    logSpeech(`✖ error: ${(e as SpeechSynthesisErrorEvent).error}`);
+    if (currentUtterance === utter && isIOS) releaseAudio();
+  };
+  if (isIOS) {
+    window.clearTimeout(releaseTimer);
+    releaseTimer = window.setTimeout(releaseAudio, estimateSpeakMs(text, slow));
+  }
   currentUtterance = utter;
   synth.speak(utter);
   logSpeech(
@@ -246,10 +283,11 @@ export function speakEnglish(text: string, slow = false): void {
   fixStuckSession();
   if (synth.paused) synth.resume();
   const voice = getSpeakVoice();
-  // iPhone 用過麥克風後：先播靜音檔喚醒播放，稍等再唸
+  // iPhone Safari：只有「有影音在播放」時語音合成才有聲音（音效一結束就會被切斷），
+  // 所以發音期間循環播放靜音檔，唸完再停
   const seq = ++speakSeq;
-  if (iosMicUsed && !micActive) {
-    void primeAudio().then((ok) => {
+  if (isIOS && !micActive) {
+    void primeAudio(true).then((ok) => {
       if (ok) logSpeech('🔈 已喚醒播放');
       window.setTimeout(() => {
         if (seq === speakSeq) speakNow(synth, text, slow, voice);
@@ -263,6 +301,8 @@ export function speakEnglish(text: string, slow = false): void {
 function speakNow(synth: SpeechSynthesis, text: string, slow: boolean, voice: SpeechSynthesisVoice | null): void {
   // Safari 的 bug：cancel() 之後馬上 speak() 常會被吞掉，所以只有正在唸時才取消，並稍等一下再唸
   if (synth.speaking || synth.pending) {
+    // 先放掉舊句子，避免它的 canceled 事件把剛開始循環的靜音檔停掉
+    currentUtterance = null;
     synth.cancel();
     window.setTimeout(() => doSpeak(text, slow, voice), 80);
     return;
@@ -272,6 +312,7 @@ function speakNow(synth: SpeechSynthesis, text: string, slow: boolean, voice: Sp
 
 export function stopSpeaking(): void {
   speakSeq++;
+  if (isIOS) releaseAudio();
   if (!isSpeechAvailable()) return;
   const synth = window.speechSynthesis;
   if (synth.speaking || synth.pending) synth.cancel();
