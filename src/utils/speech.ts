@@ -270,38 +270,88 @@ export function listenEnglish(handlers: ListenHandlers, local = false): () => vo
   rec.maxAlternatives = 4;
   rec.continuous = false;
   if (local) rec.processLocally = true;
+
   let gotResult = false;
+  let errored = false;
+  let finished = false;
+  let safetyTimer = 0;
+
+  /**
+   * 結束收音：Safari 不會自己放開麥克風（iPhone 上方麥克風圖示一直亮著，聲音就一直走錄音模式），
+   * 必須明確 stop / abort 並解除事件，才會真正釋放。
+   */
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    window.clearTimeout(safetyTimer);
+    rec.onresult = null;
+    rec.onerror = null;
+    rec.onend = null;
+    try {
+      rec.abort();
+    } catch {
+      /* 已經結束 */
+    }
+    logSpeech(`🎤 recognition finished (result=${gotResult} error=${errored})`);
+    endMicSession();
+    if (isIOS) nudgeReleaseMic();
+    if (!gotResult && !errored) handlers.onError('no-speech');
+    handlers.onEnd();
+  };
+
   rec.onresult = (e) => {
     gotResult = true;
     const first = e.results[0];
     const list: string[] = [];
     if (first) for (let i = 0; i < first.length; i++) list.push(first[i].transcript);
     handlers.onResult(list);
+    // 拿到結果就主動停止，不等瀏覽器自己結束
+    try {
+      rec.stop();
+    } catch {
+      /* 已經結束 */
+    }
+    window.setTimeout(finish, 400);
   };
-  let errored = false;
   rec.onerror = (e) => {
     errored = true;
     handlers.onError(e.error);
+    finish();
   };
-  rec.onend = () => {
-    endMicSession();
-    if (!gotResult && !errored) handlers.onError('no-speech');
-    handlers.onEnd();
-  };
+  rec.onend = () => finish();
   try {
     rec.start();
+    // 安全網：10 秒內沒結束就強制中止，避免麥克風一直被佔用
+    safetyTimer = window.setTimeout(finish, 10000);
   } catch {
+    finished = true;
     endMicSession();
     handlers.onError('busy');
     handlers.onEnd();
   }
   return () => {
-    try {
-      rec.abort();
-    } catch {
-      /* 已經結束 */
-    }
+    errored = true; // 使用者主動取消，不顯示「沒聽到聲音」
+    finish();
   };
+}
+
+/**
+ * iOS：辨識結束後麥克風有時仍被佔用。短暫要一次麥克風再立刻關掉，
+ * 讓 Safari 重新計算收音狀態並放開麥克風（網站已授權時不會再跳詢問）。
+ */
+function nudgeReleaseMic(): void {
+  if (!navigator.mediaDevices?.getUserMedia) return;
+  window.setTimeout(() => {
+    if (micActive) return;
+    navigator.mediaDevices
+      .getUserMedia({ audio: true })
+      .then((stream) => {
+        stream.getTracks().forEach((t) => t.stop());
+        logSpeech('🎤 iOS mic nudge released');
+        restoreOutputSession();
+      })
+      .catch(() => undefined);
+  }, 300);
 }
 
 const CONTRACTIONS: Record<string, string> = {

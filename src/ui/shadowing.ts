@@ -7,6 +7,7 @@ import {
   beginMicSession,
   endMicSession,
   speakEnglish,
+  isIOS,
   stopSpeaking,
   type OnDeviceStatus,
   type ShadowScore
@@ -127,7 +128,8 @@ export function bindShadowing(
           showMessage(`
             <div class="eng-shadow-score ${r.score >= SHADOW_PASS_SCORE ? 'is-pass' : ''}">${r.score} 分・${verdict(r.score)}</div>
             <div class="eng-shadow-words">${words}</div>
-            <div class="eng-shadow-heard">辨識到：${escapeHtml(r.heard || '（沒有聽到）')}</div>`);
+            <div class="eng-shadow-heard">辨識到：${escapeHtml(r.heard || '（沒有聽到）')}</div>
+            ${isIOS ? '<div class="eng-shadow-note">📱 如果跟讀後沒聲音、上方麥克風圖示一直亮著，請重新整理頁面</div>' : ''}`);
           onScore?.(r);
         },
         onError: (code) => {
