@@ -1,5 +1,5 @@
 import type { BedType } from '../types/pet';
-import { logSpeech } from '../utils/speech';
+import { logSpeech, SPEECH_HOLD_EVENT } from '../utils/speech';
 
 /** 音效分音軌類型（各音軌獨立冷卻，避免連點洗版同時不互擋不同語意音效） */
 type SoundChannel =
@@ -221,7 +221,7 @@ export class SoundManager {
       this.decodePendingSamples(this.ctx);
     }
 
-    if (this.needsResume(this.ctx) && this.isPageVisible && !this.isMuted) {
+    if (this.needsResume(this.ctx) && this.isPageVisible && !this.isMuted && !this.speechHold) {
       void this.ctx.resume().catch(() => {
         // 尚未有使用者手勢時忽略錯誤
       });
@@ -264,8 +264,22 @@ export class SoundManager {
 
   /** 檢查目前是否允許發聲（未靜音且頁面在前景） */
   private canPlay(): boolean {
-    return !this.isMuted && this.isPageVisible;
+    return !this.isMuted && this.isPageVisible && !this.speechHold;
   }
+
+  /** 英文發音中：遊戲音效暫停讓位（iPhone Safari 有 Web Audio 在播時語音合成不會出聲） */
+  private speechHold = false;
+
+  private onSpeechHold = (e: Event): void => {
+    this.speechHold = Boolean((e as CustomEvent<boolean>).detail);
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (this.speechHold) {
+      if (ctx.state === 'running') void ctx.suspend().catch(() => {});
+    } else if (ctx.state === 'suspended' && !this.isMuted && this.isPageVisible) {
+      void ctx.resume().catch(() => {});
+    }
+  };
 
   /** 分音軌防連點冷卻檢查，通過時自動記錄時間戳 */
   private acquireChannel(channel: SoundChannel, cooldownMs: number): boolean {
@@ -282,6 +296,7 @@ export class SoundManager {
   bindAutoUnlock(): void {
     if (this.unlockBound || typeof window === 'undefined') return;
     this.unlockBound = true;
+    window.addEventListener(SPEECH_HOLD_EVENT, this.onSpeechHold);
 
     const unlock = () => {
       const ctx = this.ensureContext();
@@ -325,7 +340,7 @@ export class SoundManager {
         void this.ctx.suspend().catch(() => {});
       }
     } else {
-      if (this.ctx && this.needsResume(this.ctx) && this.isPageVisible) {
+      if (this.ctx && this.needsResume(this.ctx) && this.isPageVisible && !this.speechHold) {
         void this.ctx.resume().catch(() => {});
       }
       if (this.snoreWanted && this.isPageVisible) {
@@ -355,7 +370,7 @@ export class SoundManager {
     }
 
     if (!this.isMuted) {
-      if (this.ctx && this.needsResume(this.ctx)) {
+      if (this.ctx && this.needsResume(this.ctx) && !this.speechHold) {
         void this.ctx.resume().catch(() => {});
       }
       if (this.snoreWanted) {

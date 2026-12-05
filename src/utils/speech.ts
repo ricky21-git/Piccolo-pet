@@ -151,10 +151,25 @@ function primeAudio(loop = false): Promise<boolean> {
 
 let releaseTimer = 0;
 
-/** 發音結束：停止循環的靜音檔 */
+/**
+ * 發音期間讓遊戲音效讓位（SoundManager 監聽，detail = true 暫停、false 恢復）。
+ * iPhone Safari：遊戲音效（Web Audio）正在播放時，語音合成根本不會開始或被擠掉。
+ */
+export const SPEECH_HOLD_EVENT = 'pet-speech-hold';
+let speechHold = false;
+
+function setSpeechHold(hold: boolean): void {
+  if (speechHold === hold) return;
+  speechHold = hold;
+  logSpeech(hold ? '🤫 遊戲音效讓位' : '🔔 遊戲音效恢復');
+  window.dispatchEvent(new CustomEvent(SPEECH_HOLD_EVENT, { detail: hold }));
+}
+
+/** 發音結束：停止循環的靜音檔、恢復遊戲音效 */
 function releaseAudio(): void {
   window.clearTimeout(releaseTimer);
   releaseTimer = 0;
+  setSpeechHold(false);
   if (primer && !primer.paused) {
     primer.loop = false;
     primer.pause();
@@ -313,6 +328,10 @@ export function speakEnglish(text: string, slow = false): void {
   // （實測：循環播放靜音檔時語音合成完全不會開始，所以只播一次）
   const seq = ++speakSeq;
   if (isIOS && !micActive) {
+    setSpeechHold(true);
+    // 等唸完（或預估時間到）才恢復；先設一個保險時間，doSpeak 會依句子長度重設
+    window.clearTimeout(releaseTimer);
+    releaseTimer = window.setTimeout(releaseAudio, 2000 + estimateSpeakMs(text, slow));
     void primeAudio(false).then((ok) => {
       if (ok) logSpeech('🔈 已喚醒播放');
       window.setTimeout(() => {
