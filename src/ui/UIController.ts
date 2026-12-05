@@ -1184,6 +1184,8 @@ export class UIController {
       this.updateRoomSwitchButton(this.petManager.getState());
       this.controlsDock.classList.toggle('hidden', inMiniGame);
       this.miniGameHud.classList.toggle('hidden', !inMiniGame);
+      // 英文會話練習：全螢幕（隱藏上方狀態列），題目卡疊在場景上、下方露出狗狗
+      document.getElementById('app')?.classList.toggle('is-english-full', inMiniGame && gameId === 'english');
       // 底部按鈕列顯示／隱藏會改變舞台大小，需通知 Phaser 重新計算畫布尺寸
       this.refreshGameScale();
       this.miniGameResult.classList.add('hidden');

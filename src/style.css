@@ -2990,40 +2990,53 @@ body {
 /* ==================== 🗣️ 英文會話練習 ==================== */
 
 .eng-quiz {
-  /* 全畫面：蓋住上方狀態列與房間，讓題目文字和按鈕夠大 */
-  position: fixed;
-  inset: 0;
-  z-index: 60;
+  /* 疊在遊戲場景上：上方留給分數列，下方留空間露出狗狗 */
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  right: 10px;
+  max-width: 560px;
+  max-height: calc(100% - 130px);
+  margin: 0 auto;
   overflow-y: auto;
-  padding: calc(env(safe-area-inset-top, 0px) + 10px) 12px calc(env(safe-area-inset-bottom, 0px) + 18px);
-  background-color: #141728;
-  background-image: radial-gradient(circle at top, #232846 0%, #141728 75%);
+  z-index: 19;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
 }
 
-.eng-quiz > * {
-  max-width: 560px;
-  margin-left: auto;
-  margin-right: auto;
-}
-
-/* 全畫面時整體放大，題目、選項、按鈕都更好點 */
 .eng-quiz .eng-card {
-  zoom: 1.18;
+  zoom: 1.12;
 }
 
 @media (min-width: 480px) {
   .eng-quiz .eng-card {
-    zoom: 1.25;
+    zoom: 1.2;
   }
 }
 
+/* 🗣️ 英文遊戲全螢幕：隱藏上方狀態列，讓遊戲舞台（含狗狗）撐滿整個畫面 */
+.app-shell.is-english-full .hud-header,
+.app-shell.is-english-full .install-banner,
+.app-shell.is-english-full .minigame-hud {
+  display: none !important;
+}
+
+.app-shell.is-english-full .stage-wrapper {
+  padding: 6px;
+}
+
 .eng-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
+  padding: 6px 8px;
+  background: rgba(20, 23, 40, 0.94);
+  border: 2px solid #3e2723;
+  border-radius: 8px;
   color: #fef3c7;
   font-weight: 900;
 }
