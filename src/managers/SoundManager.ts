@@ -231,12 +231,14 @@ export class SoundManager {
   }
 
   /**
-   * 只有 suspended 才主動 resume。
-   * 不要恢復 Safari 的 'interrupted'：iPhone 唸英文（語音合成）時 Safari 會中斷遊戲音效，
-   * 這時 resume 會把英文發音擠掉（唸 1~2 秒就沒聲音）；中斷結束後 Safari 會自己恢復。
+   * 需要 resume：suspended，或 Safari 的 'interrupted'（iPhone 唸英文、用麥克風時會被中斷）。
+   * 'interrupted' 只在沒有英文發音時才恢復：發音中 resume 會把發音擠掉；
+   * 但 Safari 唸完後不會自己恢復，不處理的話回到小屋就一直沒音效。
    */
   private needsResume(ctx: AudioContext): boolean {
-    return ctx.state === 'suspended';
+    const state = ctx.state as string;
+    if (state === 'suspended') return true;
+    return state === 'interrupted' && !isSpeechActive();
   }
 
   /** 取得共用白噪音緩衝區（預先建立一次，重複用於喉音、咀嚼酥脆感與打呼氣息） */
@@ -283,6 +285,17 @@ export class SoundManager {
   bindAutoUnlock(): void {
     if (this.unlockBound || typeof window === 'undefined') return;
     this.unlockBound = true;
+    // 每次點擊都檢查一次：被 Safari 中斷的音效在點擊當下恢復最可靠
+    window.addEventListener(
+      'pointerdown',
+      () => {
+        const ctx = this.ctx;
+        if (ctx && this.needsResume(ctx) && this.isPageVisible && !this.isMuted) {
+          void ctx.resume().catch(() => {});
+        }
+      },
+      true
+    );
 
     const unlock = () => {
       const ctx = this.ensureContext();
