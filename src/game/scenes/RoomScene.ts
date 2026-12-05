@@ -185,6 +185,8 @@ export class RoomScene extends Phaser.Scene {
 
   // 才藝自主表演打賞與深夜彩蛋狀態
   private activeTrickTip: SkillId | null = null;
+  /** 進階才藝（翻滾 / 後空翻…）的位移旋轉補間；被打斷時 onStop 會把狗狗放回原位 */
+  private skillMoveTween?: Phaser.Tweens.Tween;
   private trickTipExpireTimer?: Phaser.Time.TimerEvent;
   private isNightWhisperActive = false;
   private nightWhisperShownThisSession = false;
@@ -439,6 +441,8 @@ export class RoomScene extends Phaser.Scene {
     this.walkHopTween = undefined;
     this.holdRockTween?.stop();
     this.holdRockTween = undefined;
+    this.skillMoveTween?.stop();
+    this.skillMoveTween = undefined;
     if (this.petSprite) {
       this.petSprite.setAngle(0);
     }
@@ -2848,7 +2852,7 @@ export class RoomScene extends Phaser.Scene {
     this.playSkillPerformance(skillId, false);
   }
 
-  /** 播放 3 項才藝演出（sit 坐下 / spin 轉圈圈 / playDead 裝死）；自主表演時開放點擊打賞 +10 🪙 */
+  /** 播放才藝演出（基礎：握手 / 坐下 / 轉圈圈 / 裝死；進階：翻滾 / 拜拜 / 鞠躬 / 後空翻）；自主表演時開放點擊打賞 +10 🪙 */
   private playSkillPerformance(skillId: SkillId, isAutonomous: boolean): void {
     this.isPlayingAction = true;
     this.clearAttentionBubble();
@@ -2866,7 +2870,11 @@ export class RoomScene extends Phaser.Scene {
     }
 
     const finish = () => {
+      if (!this.scene.isActive()) return;
       this.isPlayingAction = false;
+      this.skillMoveTween = undefined;
+      this.petSprite.setAngle(0);
+      this.petSprite.setScale(this.activePetScale);
       this.applyMoodAnimation(this.currentMood, false);
       this.scheduleNextWander(2600);
     };
@@ -2920,6 +2928,14 @@ export class RoomScene extends Phaser.Scene {
           }
         }
       });
+    } else if (skillId === 'rollOver') {
+      this.playRollOverTrick(finish);
+    } else if (skillId === 'beg') {
+      this.playBegTrick(finish);
+    } else if (skillId === 'bow') {
+      this.playBowTrick(finish);
+    } else if (skillId === 'backflip') {
+      this.playBackflipTrick(finish);
     } else {
       // 裝死：趴地 Frame 7 不動 2.5 秒 -> 跳起吐舌開心 Frame 1 冒愛心
       this.setPetVisual('pet', 7);
@@ -2942,6 +2958,181 @@ export class RoomScene extends Phaser.Scene {
         });
       });
     }
+  }
+
+  /** 狗狗面向右邊時為 1、面向左邊（flipX）時為 -1：用來決定「抬頭 / 低頭 / 往後翻」的旋轉方向 */
+  private petFacingSign(): number {
+    return this.petSprite.flipX ? -1 : 1;
+  }
+
+  /** 翻滾：趴下 (Frame 7) -> 翻肚 (pet_extra Frame 1) -> 翻回另一側趴下 -> 跳起吐舌，整段往房間中央滾一小段 */
+  private playRollOverTrick(finish: () => void): void {
+    const startX = this.petSprite.x;
+    const dir = startX <= this.basePetX ? 1 : -1;
+    const step = 22 * dir;
+    this.setPetVisual('pet', 7);
+    this.soundManager?.playClick();
+    const poses: Array<() => void> = [
+      () => this.setPetVisual('pet_extra', 1),
+      () => {
+        this.setPetVisual('pet', 7);
+        this.petSprite.setFlipX(!this.petSprite.flipX);
+      },
+      () => {
+        this.setPetVisual('pet', 1);
+        this.soundManager?.playHappyBark();
+      }
+    ];
+    poses.forEach((pose, i) => {
+      this.time.delayedCall(420 * (i + 1), () => {
+        if (!this.scene.isActive() || !this.isPlayingAction) return;
+        pose();
+        this.tweens.add({
+          targets: this.petSprite,
+          x: startX + step * (i + 1),
+          duration: 220,
+          ease: 'Sine.easeOut'
+        });
+      });
+    });
+    this.time.delayedCall(420 * 3 + 260, () => {
+      if (!this.scene.isActive()) return;
+      this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 110, 3);
+      this.time.delayedCall(500, () => finish());
+    });
+  }
+
+  /** 拜拜：以後腳為支點把身體抬起來（旋轉抬頭），前腳上下拜託 3 下 */
+  private playBegTrick(finish: () => void): void {
+    this.setPetVisual('pet', 1);
+    const lift = -24 * this.petFacingSign();
+    this.soundManager?.playClick();
+    this.tweens.add({
+      targets: this.petSprite,
+      angle: lift,
+      duration: 260,
+      ease: 'Back.easeOut',
+      onComplete: () => {
+        if (!this.scene.isActive()) return;
+        this.soundManager?.playHappyBark();
+        this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 120, 2);
+        this.tweens.add({
+          targets: this.petSprite,
+          angle: lift * 0.7,
+          duration: 200,
+          yoyo: true,
+          repeat: 2,
+          ease: 'Sine.easeInOut',
+          onComplete: () => {
+            if (!this.scene.isActive()) return;
+            this.tweens.add({
+              targets: this.petSprite,
+              angle: 0,
+              duration: 220,
+              ease: 'Quad.easeIn',
+              onComplete: () => {
+                this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 110, 3);
+                this.time.delayedCall(350, () => finish());
+              }
+            });
+          }
+        });
+      }
+    });
+  }
+
+  /** 鞠躬：前身壓低行禮（往頭的方向傾斜）停 1 秒，再抬頭吐舌 */
+  private playBowTrick(finish: () => void): void {
+    this.setPetVisual('pet', 0);
+    const tilt = 13 * this.petFacingSign();
+    this.tweens.add({
+      targets: this.petSprite,
+      angle: tilt,
+      duration: 420,
+      ease: 'Sine.easeInOut',
+      onComplete: () => {
+        if (!this.scene.isActive()) return;
+        this.soundManager?.playClick();
+        this.time.delayedCall(1000, () => {
+          if (!this.scene.isActive()) return;
+          this.setPetVisual('pet', 1);
+          this.soundManager?.playHappyBark();
+          this.tweens.add({
+            targets: this.petSprite,
+            angle: 0,
+            duration: 260,
+            ease: 'Back.easeOut',
+            onComplete: () => {
+              this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 110, 3);
+              this.time.delayedCall(450, () => finish());
+            }
+          });
+        });
+      }
+    });
+  }
+
+  /** 後空翻：蹲低蓄力 -> 以身體中心為軸跳起往後翻一整圈 -> 落地壓扁回彈（精靈原點在腳底，翻轉時即時換算位置） */
+  private playBackflipTrick(finish: () => void): void {
+    this.setPetVisual('pet', 1);
+    const baseX = this.petSprite.x;
+    const baseY = this.petSprite.y;
+    const scale = this.activePetScale;
+    const halfH = this.petSprite.displayHeight / 2;
+    const spin = -360 * this.petFacingSign();
+    const jump = 70;
+
+    // 1. 蹲低蓄力
+    this.tweens.add({
+      targets: this.petSprite,
+      scaleY: scale * 0.82,
+      scaleX: scale * 1.08,
+      duration: 180,
+      yoyo: true,
+      ease: 'Quad.easeOut',
+      onComplete: () => {
+        if (!this.scene.isActive() || !this.isPlayingAction) return;
+        this.petSprite.setScale(scale);
+        this.soundManager?.playHappyBark();
+        // 2. 空翻：t 0 -> 1，中心沿拋物線上升再落下，同時旋轉 360°
+        this.skillMoveTween = this.tweens.addCounter({
+          from: 0,
+          to: 1,
+          duration: 720,
+          ease: 'Linear',
+          onUpdate: (tw) => {
+            const t = tw.getValue() ?? 0;
+            const theta = spin * t;
+            const rad = Phaser.Math.DegToRad(theta);
+            const cy = baseY - halfH - jump * 4 * t * (1 - t);
+            this.petSprite.setAngle(theta);
+            this.petSprite.setPosition(baseX - halfH * Math.sin(rad), cy + halfH * Math.cos(rad));
+          },
+          onStop: () => {
+            this.petSprite.setPosition(baseX, baseY);
+            this.petSprite.setAngle(0);
+          },
+          onComplete: () => {
+            this.skillMoveTween = undefined;
+            this.petSprite.setPosition(baseX, baseY);
+            this.petSprite.setAngle(0);
+            // 3. 落地壓扁回彈 + 滿天愛心
+            this.tweens.add({
+              targets: this.petSprite,
+              scaleY: scale * 0.86,
+              scaleX: scale * 1.06,
+              duration: 120,
+              yoyo: true,
+              ease: 'Quad.easeOut',
+              onComplete: () => {
+                this.spawnHeartBurst(this.petSprite.x, this.petSprite.y - 115, 5);
+                this.time.delayedCall(450, () => finish());
+              }
+            });
+          }
+        });
+      }
+    });
   }
 
   /** 深夜暖心彩蛋（00:30 ~ 05:00）：即使正在睡覺也短暫睜眼關心主人 */

@@ -1520,6 +1520,15 @@ body {
   flex-wrap: wrap;
 }
 
+.training-section-title {
+  margin-top: 4px;
+  padding: 3px 0 1px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #6d4c41;
+  border-top: 2px dashed #d7b98e;
+}
+
 .shake-perm-btn {
   padding: 5px 9px;
   background: linear-gradient(180deg, #4b558c 0%, #333b66 100%);

@@ -23,6 +23,7 @@ import type {
   LifetimeStats,
   BadgeStatus
 } from '../types/pet';
+import { SKILL_IDS, SKILL_NAMES } from '../types/pet';
 import { BADGE_CONFIGS, getBadgeConfig } from '../data/badges';
 import {
   DOG_GIFTS,
@@ -86,13 +87,10 @@ const FETCH_REWARDS: Record<FetchToyId, { happiness: number; coins: number }> = 
 };
 const CHRISTMAS_GIFT_HAPPINESS = 15;
 
-/** 才藝名稱（飄字與訊息用） */
-const SKILL_NAMES: Record<SkillId, string> = {
-  sit: '坐下',
-  spin: '轉圈圈',
-  playDead: '裝死',
-  shake: '握手'
-};
+/** 全部才藝熟練度歸零（新存檔 / 舊存檔補齊新才藝欄位用） */
+function createEmptySkills(): PetSkills {
+  return Object.fromEntries(SKILL_IDS.map((id) => [id, 0])) as PetSkills;
+}
 
 /** 商店商品價格表 */
 export const SHOP_PRICES: Record<ShopItemId, number> = {
@@ -276,12 +274,7 @@ export class PetManager {
       unlockedBeds: ['cardboard'],
       currentRoom: 'living',
       unlockedRooms: ['living'],
-      skills: {
-        sit: 0,
-        spin: 0,
-        playDead: 0,
-        shake: 0
-      },
+      skills: createEmptySkills(),
       isLonely: false,
       hasNightBadge: false,
       shakeRewardDate: '',
@@ -407,16 +400,11 @@ export class PetManager {
           : 'cardboard';
 
       const rawSkills = raw.skills as Partial<PetSkills> | undefined;
-      const safeSkills: PetSkills = {
-        sit: typeof rawSkills?.sit === 'number' ? Math.max(0, Math.min(100, rawSkills.sit)) : 0,
-        spin: typeof rawSkills?.spin === 'number' ? Math.max(0, Math.min(100, rawSkills.spin)) : 0,
-        playDead:
-          typeof rawSkills?.playDead === 'number'
-            ? Math.max(0, Math.min(100, rawSkills.playDead))
-            : 0,
-        shake:
-          typeof rawSkills?.shake === 'number' ? Math.max(0, Math.min(100, rawSkills.shake)) : 0
-      };
+      const safeSkills = createEmptySkills();
+      for (const id of SKILL_IDS) {
+        const v = rawSkills?.[id];
+        if (typeof v === 'number' && Number.isFinite(v)) safeSkills[id] = Math.max(0, Math.min(100, v));
+      }
 
       const rawRooms = Array.isArray(raw.unlockedRooms)
         ? raw.unlockedRooms.filter((r): r is RoomThemeId => isRoomThemeId(r))
@@ -1105,12 +1093,7 @@ export class PetManager {
 
   /** 取得所有已精通（熟練度 100%）的才藝清單 */
   getMasteredSkills(): SkillId[] {
-    const list: SkillId[] = [];
-    if (this.state.skills.sit >= 100) list.push('sit');
-    if (this.state.skills.spin >= 100) list.push('spin');
-    if (this.state.skills.playDead >= 100) list.push('playDead');
-    if (this.state.skills.shake >= 100) list.push('shake');
-    return list;
+    return SKILL_IDS.filter((id) => this.state.skills[id] >= 100);
   }
 
   /** 是否已解鎖酷炫墨鏡造型（解鎖任一傳奇玩具或累積陪伴達第 3 天） */
@@ -1165,12 +1148,7 @@ export class PetManager {
     void this.save();
     this.notify();
 
-    const nameMap: Record<SkillId, string> = {
-      sit: '坐下',
-      spin: '轉圈圈',
-      playDead: '裝死',
-      shake: '握手'
-    };
+    const nameMap = SKILL_NAMES;
     const after = this.state.skills[skillId];
     if (before < 100 && after >= 100) {
       return {
@@ -1190,12 +1168,7 @@ export class PetManager {
     this.state.happiness = this.clamp(this.state.happiness + 4);
     void this.save();
     this.notify();
-    const nameMap: Record<SkillId, string> = {
-      sit: '坐下',
-      spin: '轉圈圈',
-      playDead: '裝死',
-      shake: '握手'
-    };
+    const nameMap = SKILL_NAMES;
     return {
       success: true,
       bonusCoins: 10,
@@ -1651,7 +1624,7 @@ export class PetManager {
       floatingTexts.push({ text: `+${reward.health} 健康`, tone: 'good' });
     }
     if (reward.skill) {
-      const learning = (Object.keys(this.state.skills) as SkillId[]).filter((k) => this.state.skills[k] < 100);
+      const learning = SKILL_IDS.filter((k) => this.state.skills[k] < 100);
       if (learning.length > 0) {
         const pick = learning[Math.floor(Math.random() * learning.length)];
         this.state.skills[pick] = Math.min(100, this.state.skills[pick] + reward.skill);
@@ -2553,14 +2526,8 @@ export class PetManager {
         };
         break;
       case 'trainingManual': {
-        const skillNames: Record<SkillId, string> = {
-          sit: '坐下',
-          spin: '轉圈圈',
-          playDead: '裝死',
-          shake: '握手'
-        };
-        const skillIds: SkillId[] = ['sit', 'spin', 'playDead', 'shake'];
-        const unfinished = skillIds.filter((id) => this.state.skills[id] < 100);
+        const skillNames = SKILL_NAMES;
+        const unfinished = SKILL_IDS.filter((id) => this.state.skills[id] < 100);
         if (unfinished.length > 0) {
           const picked = unfinished[Math.floor(Math.random() * unfinished.length)];
           this.state.skills[picked] = this.clamp(this.state.skills[picked] + 20);

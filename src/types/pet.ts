@@ -65,15 +65,42 @@ export interface UnlockedItems {
 export type BedType = 'cardboard' | 'cushion' | 'woodhouse' | 'castle';
 
 /** 才藝項目 ID */
-export type SkillId = 'sit' | 'spin' | 'playDead' | 'shake';
+export type SkillId =
+  | 'sit'
+  | 'spin'
+  | 'playDead'
+  | 'shake'
+  | 'rollOver'
+  | 'beg'
+  | 'bow'
+  | 'backflip';
 
-/** 4 項才藝熟練度 (0 ~ 100) */
-export interface PetSkills {
-  sit: number;
-  spin: number;
-  playDead: number;
-  shake: number;
-}
+/** 所有才藝 ID（訓練場顯示順序：基礎 4 項在前、進階 4 項在後） */
+export const SKILL_IDS: readonly SkillId[] = [
+  'shake',
+  'sit',
+  'spin',
+  'playDead',
+  'rollOver',
+  'beg',
+  'bow',
+  'backflip'
+];
+
+/** 才藝名稱（飄字與訊息用） */
+export const SKILL_NAMES: Record<SkillId, string> = {
+  sit: '坐下',
+  spin: '轉圈圈',
+  playDead: '裝死',
+  shake: '握手',
+  rollOver: '翻滾',
+  beg: '拜拜',
+  bow: '鞠躬',
+  backflip: '後空翻'
+};
+
+/** 各項才藝熟練度 (0 ~ 100) */
+export type PetSkills = Record<SkillId, number>;
 
 /** 今日小目標進度與領獎狀態（每日依 YYYY-MM-DD 重置） */
 export interface DailyTasksState {

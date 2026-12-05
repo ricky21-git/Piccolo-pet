@@ -61,7 +61,7 @@ export class TrickScene extends Phaser.Scene {
   private lives = START_LIVES;
   private score = 0;
   private clearedLength = 0;
-  private skills: Record<SkillId, number> = { sit: 0, spin: 0, playDead: 0, shake: 0 };
+  private skills: Partial<Record<SkillId, number>> = {};
 
   private inputTimer?: Phaser.Time.TimerEvent;
   private inputDeadline = 0;

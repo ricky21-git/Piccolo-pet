@@ -21,6 +21,7 @@ import type {
   ShopItemId,
   SkillId
 } from '../types/pet';
+import { SKILL_IDS } from '../types/pet';
 import type { OutdoorEventPayload } from '../scenes/OutdoorScene';
 import type { RunHudPayload } from '../scenes/RunScene';
 import {
@@ -1083,7 +1084,7 @@ export class UIController {
     this.trainingCloseBtn.addEventListener('click', closeTraining);
     this.trainingBackdrop.addEventListener('click', closeTraining);
 
-    // 3 項才藝訓練按鈕
+    // 才藝訓練按鈕（基礎 + 進階）
     const trainBtns = document.querySelectorAll<HTMLButtonElement>('[data-train]');
     trainBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1927,8 +1928,7 @@ export class UIController {
   }
 
   private updateTrainingUI(state: PetState): void {
-    const skillIds: SkillId[] = ['shake', 'sit', 'spin', 'playDead'];
-    for (const id of skillIds) {
+    for (const id of SKILL_IDS) {
       const pct = state.skills[id];
       const pctEl = document.getElementById(`skill-pct-${id}`);
       const barEl = document.getElementById(`skill-bar-${id}`);

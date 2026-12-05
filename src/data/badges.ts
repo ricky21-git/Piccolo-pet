@@ -199,9 +199,19 @@ export const BADGE_CONFIGS: readonly BadgeConfig[] = [
     group: 'care',
     icon: '🎖️',
     name: '才藝全能',
-    description: '精通全部 4 項才藝',
+    description: '精通任 4 項才藝',
     target: 4,
     reward: 200,
+    progress: (c) => c.masteredSkillCount
+  },
+  {
+    id: 'skill_master',
+    group: 'care',
+    icon: '🏆',
+    name: '才藝大師',
+    description: '精通全部 8 項才藝（含進階才藝）',
+    target: 8,
+    reward: 300,
     progress: (c) => c.masteredSkillCount
   },
 
