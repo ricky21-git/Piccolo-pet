@@ -131,9 +131,9 @@ export function endMicSession(): void {
 
 /** 發音事件紀錄（?speechdebug 診斷頁顯示用） */
 export const speechLog: string[] = [];
-function logSpeech(line: string): void {
+export function logSpeech(line: string): void {
   speechLog.push(`${new Date().toLocaleTimeString()} ${line}`);
-  if (speechLog.length > 30) speechLog.shift();
+  if (speechLog.length > 120) speechLog.shift();
   window.dispatchEvent(new Event('pet-speech-log'));
 }
 

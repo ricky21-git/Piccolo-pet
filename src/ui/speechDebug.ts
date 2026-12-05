@@ -1,4 +1,4 @@
-import { getSpeakVoice, isIOS, isSpeechAvailable, speechLog } from '../utils/speech';
+import { getSpeakVoice, isIOS, isSpeechAvailable, logSpeech, speechLog } from '../utils/speech';
 
 /**
  * 🔧 發音診斷面板：網址加上 ?speechdebug 時顯示（正式版也可用，方便在手機上回報問題）
@@ -6,6 +6,7 @@ import { getSpeakVoice, isIOS, isSpeechAvailable, speechLog } from '../utils/spe
  */
 export function maybeShowSpeechDebug(): void {
   if (!new URLSearchParams(window.location.search).has('speechdebug')) return;
+  logSpeech('📄 頁面載入');
 
   const panel = document.createElement('div');
   const PANEL_STYLE = [

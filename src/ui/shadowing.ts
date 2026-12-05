@@ -4,6 +4,7 @@ import {
   isRecognitionAvailable,
   listenEnglish,
   scoreShadowing,
+  logSpeech,
   beginMicSession,
   endMicSession,
   speakEnglish,
@@ -200,9 +201,18 @@ export function bindShadowing(
     beginMicSession();
     try {
       recordStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch {
+    } catch (err) {
       endMicSession();
-      showMessage(`<div class="eng-shadow-hint">${ERROR_TEXT['not-allowed']}</div>`);
+      const name = err instanceof Error ? err.name : String(err);
+      logSpeech(`🎙️ getUserMedia failed: ${name} ${err instanceof Error ? err.message : ''}`);
+      // 只有真的被拒絕才是權限問題；麥克風被佔用（剛才的跟讀還沒放開）會是 NotReadableError / AbortError
+      const text =
+        name === 'NotAllowedError' || name === 'SecurityError'
+          ? ERROR_TEXT['not-allowed']
+          : `🎤 麥克風目前被佔用，無法錄音（${escapeHtml(name)}）。${
+              isIOS ? 'iPhone 上剛用過跟讀時會這樣，請重新整理頁面。' : '請稍後再試。'
+            }`;
+      showMessage(`<div class="eng-shadow-hint">${text}</div>`);
       return;
     }
     if (disposed) {
